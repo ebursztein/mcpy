@@ -24,6 +24,8 @@ import { ShoppingSearchResultSchema, type Listing, type MarketplaceReport, type 
 /** Sites fetched at once, and product pages opened in one call across all sites: bounds cost and Worker subrequests. */
 const SITE_CONCURRENCY = 4;
 const MAX_PRODUCT_PAGES_PER_CALL = 20;
+/** Product pages one site opens per call; the cursor walks the rest. Each is a fetch, often paid. */
+const PRODUCT_PAGES_PER_SITE = 3;
 /** Whole-call deadline: a site still working then is reported as timed out and keeps its place for the next call. */
 const OPERATION_DEADLINE_MS = 90_000;
 /** Continuation calls read the cached copy of the page they continue, so row and product offsets still point at the same rows. */
@@ -127,7 +129,7 @@ async function searchSite(engine: Engine, key: Marketplace, at: SitePosition, qu
   let opened: number | undefined;
   if (outcome.products?.length && site.product) {
     products = outcome.products.length;
-    const batch = outcome.products.slice(at.x, at.x + Math.min(input.max_products, productBudget));
+    const batch = outcome.products.slice(at.x, at.x + Math.min(PRODUCT_PAGES_PER_SITE, productBudget));
     opened = batch.length;
     const offers = await readOffers(engine, site, batch, input, scope);
     for (const { link, got: o } of offers) {

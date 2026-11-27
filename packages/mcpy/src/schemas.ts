@@ -4,9 +4,14 @@
  */
 
 import { z } from "zod";
+import { strictInput } from "./api/input.js";
 import type { PaperSearchInput, PaperSearchResult } from "./schemas-papers.js";
 import type { CryptoCoinInput, CryptoCoinResult, CryptoMarketInput, CryptoMarketResult } from "./schemas-crypto.js";
-import type { ShoppingItemInput, ShoppingItemResult, ShoppingSearchInput, ShoppingSearchResult } from "./services/shopping/schema.js";
+import type { ShoppingCardsInput } from "./services/shopping/cards.js";
+import type { ShoppingFashionInput } from "./services/shopping/fashion.js";
+import type { ShoppingItemInput, ShoppingItemResult } from "./services/shopping/item-schema.js";
+import type { ShoppingSearchInput, ShoppingSearchResult } from "./services/shopping/schema.js";
+import type { ShoppingSimilarInput, ShoppingSimilarResult } from "./services/shopping/similar.js";
 import {
   CacheStatusSchema,
   DeviceSchema,
@@ -84,7 +89,7 @@ const pageRequestFields = {
 // normalized by the operation.
 const hostname = z.string().regex(/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/i, "a hostname like example.com");
 
-export const FetchInputSchema = z.object({
+export const FetchInputSchema = strictInput({
   url,
   format,
   offset: z.number().int().min(0).default(0).describe("Character to start from; use next_offset from the previous call"),
@@ -107,7 +112,7 @@ export const FetchInputSchema = z.object({
   max_age: pageMaxAge,
 });
 
-export const GrepInputSchema = z.object({
+export const GrepInputSchema = strictInput({
   url,
   pattern: z.string().min(1).max(500).describe("What to look for, case-insensitive: a regular expression (RE2), or plain text with literal: true"),
   literal: z.boolean().default(false).describe("Treat pattern as plain text instead of a regular expression"),
@@ -119,29 +124,28 @@ export const GrepInputSchema = z.object({
   max_age: pageMaxAge,
 });
 
-export const SearchInputSchema = z
-  .object({
-    query: z.string().trim().min(1).max(500),
-    type: SearchTypeSchema.default(SearchType.Web).describe("web, news, images, videos, shopping, jobs or places"),
-    max_results: z.number().int().min(1).max(MAX_SEARCH_RESULTS).default(10),
-    page: z.number().int().min(1).max(MAX_SEARCH_PAGE).default(1).describe("Page of results, 1 is the first"),
-    country: z
-      .string()
-      .regex(/^[a-zA-Z]{2}$/, "a two-letter country code like us")
-      .optional()
-      .describe("Search as if from this country (two-letter code, e.g. us, fr)"),
-    language: z
-      .string()
-      .regex(/^[a-zA-Z]{2}$/, "a two-letter language code like en")
-      .optional()
-      .describe("Preferred result language (two-letter code, e.g. en, fr)"),
-    recency: RecencySchema.optional().describe("Only results from the past hour, day, week, month or year"),
-    device: DeviceSchema.optional().describe("Search as a desktop or mobile user"),
-    sites: z.array(hostname).min(1).max(MAX_SITES).optional().describe("Only results from these sites"),
-    exclude_sites: z.array(hostname).min(1).max(MAX_SITES).optional().describe("No results from these sites"),
-    mode: SearchModeSchema.default(SearchMode.Fast).describe("fast: first source that answers; thorough: combine all sources (slower, costs more)"),
-    max_age: maxAgeField(DEFAULT_MAX_AGE_SECONDS.search),
-  })
+export const SearchInputSchema = strictInput({
+  query: z.string().trim().min(1).max(500),
+  type: SearchTypeSchema.default(SearchType.Web).describe("web, news, images, videos, shopping, jobs or places"),
+  max_results: z.number().int().min(1).max(MAX_SEARCH_RESULTS).default(10),
+  page: z.number().int().min(1).max(MAX_SEARCH_PAGE).default(1).describe("Page of results, 1 is the first"),
+  country: z
+    .string()
+    .regex(/^[a-zA-Z]{2}$/, "a two-letter country code like us")
+    .optional()
+    .describe("Search as if from this country (two-letter code, e.g. us, fr)"),
+  language: z
+    .string()
+    .regex(/^[a-zA-Z]{2}$/, "a two-letter language code like en")
+    .optional()
+    .describe("Preferred result language (two-letter code, e.g. en, fr)"),
+  recency: RecencySchema.optional().describe("Only results from the past hour, day, week, month or year"),
+  device: DeviceSchema.optional().describe("Search as a desktop or mobile user"),
+  sites: z.array(hostname).min(1).max(MAX_SITES).optional().describe("Only results from these sites"),
+  exclude_sites: z.array(hostname).min(1).max(MAX_SITES).optional().describe("No results from these sites"),
+  mode: SearchModeSchema.default(SearchMode.Fast).describe("fast: first source that answers; thorough: combine all sources (slower, costs more)"),
+  max_age: maxAgeField(DEFAULT_MAX_AGE_SECONDS.search),
+})
   .refine((s) => !(s.sites && s.exclude_sites), { message: "use either sites or exclude_sites, not both", path: ["exclude_sites"] });
 
 export const ResultMetaSchema = z.object({
@@ -231,7 +235,10 @@ export interface McpyApi {
   search(input: SearchInput): Promise<SearchResult>;
   papers(input: PaperSearchInput): Promise<PaperSearchResult>;
   shopping(input: ShoppingSearchInput): Promise<ShoppingSearchResult>;
+  shoppingCards(input: ShoppingCardsInput): Promise<ShoppingSearchResult>;
   shoppingItem(input: ShoppingItemInput): Promise<ShoppingItemResult>;
+  shoppingFashion(input: ShoppingFashionInput): Promise<ShoppingSearchResult>;
+  shoppingSimilar(input: ShoppingSimilarInput): Promise<ShoppingSimilarResult>;
   /** crypto.market: totals and many coins now. */
   cryptoMarket(input: CryptoMarketInput): Promise<CryptoMarketResult>;
   /** crypto.coin: a few coins day by day. */

@@ -7,7 +7,7 @@
  * is an opaque id; only admins see its name.
  */
 
-import { CacheStatusSchema, enumOf, OperationSchema, SearchTypeSchema, TransportSchema } from "mcpy";
+import { CacheStatusSchema, enumOf, strictInput, OperationSchema, SearchTypeSchema, TransportSchema } from "mcpy";
 import { z } from "zod";
 
 /** Days of rows kept; older ones are deleted as new ones arrive. */
@@ -15,6 +15,7 @@ export const RETENTION_DAYS = 30;
 export const MAX_LOG_LIMIT = 500;
 export const MAX_QUERY_CHARS = 2_000;
 export const MAX_ARGS_CHARS = 4_000;
+export const MAX_ERROR_DETAIL_CHARS = 1_000;
 /** Input fields never logged: they can carry credentials or large private payloads. */
 export const UNLOGGED_ARGS: readonly string[] = ["headers", "body", "script", "cursor", "key"];
 
@@ -30,6 +31,7 @@ export type CallStatus = z.infer<typeof CallStatusSchema>;
 export const CallRowSchema = z.object({
   time: z.string().datetime().describe("When the call started (UTC)"),
   client: z.string().min(1).max(64),
+  key_label: z.string().max(64).optional().describe("Which of the client's keys made the call, when the key has a label (elie/claude)"),
   call_id: z.string().min(1).max(64).describe("Rows of one call (a shopping_search has one per store) share it"),
   tool: OperationSchema,
   query: z.string().max(MAX_QUERY_CHARS).optional().describe("The URL (fetch, grep, shopping_item) or the search text"),
@@ -42,6 +44,7 @@ export const CallRowSchema = z.object({
   backend: z.string().max(64).optional().describe("Admin only: the backend's name"),
   status: CallStatusSchema,
   error: z.string().max(100).optional().describe("Error code, or the store's failure reason"),
+  error_detail: z.string().max(MAX_ERROR_DETAIL_CHARS).optional().describe("What the caller was told went wrong: the message and its details"),
   cache: CacheStatusSchema.optional(),
   cache_hit: z.boolean(),
   attempts: count.optional().describe("Upstream requests (0 when served from cache)"),
@@ -62,11 +65,13 @@ const GroupSchema = z.object({
 });
 export type Group = z.infer<typeof GroupSchema>;
 
-export const UsageInputSchema = z.object({
+export const UsageInputSchema = strictInput({
   days: z.number().int().min(1).max(RETENTION_DAYS).default(1).describe("Today and the days before it (UTC)"),
   client: z.string().min(1).max(64).optional().describe("Admin only: one client, or * for every client"),
 });
 export type UsageInput = z.infer<typeof UsageInputSchema>;
+/** The admin dashboard covers every client: no client field. */
+export const DashboardInputSchema = UsageInputSchema.omit({ client: true });
 
 export const UsageResultSchema = z.object({
   client: z.string(),
@@ -91,7 +96,7 @@ export const UsageResultSchema = z.object({
 });
 export type UsageResult = z.infer<typeof UsageResultSchema>;
 
-export const UsageLogInputSchema = z.object({
+export const UsageLogInputSchema = strictInput({
   limit: z.number().int().min(1).max(MAX_LOG_LIMIT).default(50),
   days: z.number().int().min(1).max(RETENTION_DAYS).default(RETENTION_DAYS),
   tool: OperationSchema.optional(),

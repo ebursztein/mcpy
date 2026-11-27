@@ -34,10 +34,36 @@ Rules, each enforced by tests where possible:
    with exported constants, never free strings.
 5. **Modules stay under 300 lines.** A test fails the build otherwise.
 6. **One folder per provider**: `providers/<name>/{index,schemas,...}.ts`.
+7. **Inputs are strict and validated by the SDK.** Every public input schema is
+   built with `strictInput` (api/input.ts): a parameter the tool does not take
+   is refused by name, never dropped. MCP tools register `advertised(schema)`,
+   the same JSON Schema with a validator that accepts anything, so the MCP
+   server hands raw arguments to the SDK and a bad call gets mcpy's error body
+   and a usage-log row like any other. REST GET reads query strings by the
+   route's schema (apps/server/src/query.ts): lists, numbers, booleans, JSON maps.
 
 ## Shopping: services, sites, fetcher
 
-`shopping_search` and `shopping_item` add a layer between the API and the engine:
+The shopping tools add a layer between the API and the engine. `shopping_cards` is
+`shopping_search` with the trading-card parts (`game`, `card_condition`, `language`) and without
+`condition`; `shopping_fashion` is it with the fashion parts (`grade`, `size`, `size_system`,
+`color`, `fashion-schema.ts`) and without the general-goods ones. All are slices of one internal
+query (`schema.ts`, `cards.ts`, `fashion.ts`) run by the same service, so a vertical adds a schema,
+not a code path. Each tool refuses another's parts by name ("use shopping_fashion") rather than
+dropping them.
+
+- **Fashion** (`sites/fashion/`, ported from Shopishka): The RealReal (storefront GraphQL, store
+  grades), Poshmark (embedded page state, the seller's grade code; pages are `max_id`) and Gilt
+  (catalog JSON behind DataDome, fetched by the fallback chain). Grades sit on one scale, best
+  first (`FASHION_GRADE_ORDER`), with `grade_basis` saying who graded; Vinted maps onto it too.
+  `grades.ts` reads grades, seller claims, disclosed defects and measurements from text.
+- **shopping_item** reads the item page (`site.item`, else JSON-LD) and attaches the first
+  `images` photos (`photos.ts`: HttpClient `bytes()`, 1 MB cap, cached a day). Over MCP each photo
+  is an image content block and `structuredContent` drops the bytes; REST returns base64.
+- **shopping_similar** (`similar.ts`, `similar-rank.ts`) takes a listing's marketplace and id
+  (the site's `itemUrl` builds its page: fashion stores, Vinted, eBay), reads it, picks its vertical
+  (fashion stores in the listing's grade or better, a card site's game, else its own site),
+  builds a query per mode, runs the shared search once and ranks the window (no cursor).
 
 ```
 MCP / REST -> Mcpy facade -> services/shopping -> sites/<site> -> engine.page() -> providers -> HttpClient
@@ -63,7 +89,7 @@ MCP / REST -> Mcpy facade -> services/shopping -> sites/<site> -> engine.page() 
   (`ebay_de`, `cardmarket`, `leboncoin`...). A site knows its URLs, which
   filters its URL applies, and how to read its result page; it never fetches.
   Card marketplaces return product links; the service opens up to
-  `max_products` product pages and every seller's offer becomes a listing.
+  3 product pages per site per call (the cursor walks the rest) and every seller's offer becomes a listing.
   Shared readers: `sites/readers/` (embedded JSON, JSON-LD, HTML cards, values).
 - **Normalize** (`sites/normalize.ts`): a row is a listing only if its URL is
   on the site's host(s) with a listing id and a title; every other field is
@@ -185,9 +211,29 @@ structured log records with OTel semantic attribute names. Adapters:
 Every record carries `request.id` and `client.name` (the name bound to the API
 key that made the call).
 
+## The server's request pipeline
+
+`apps/server` is a Hono app; `src/index.ts` only assembles it. Every `/mcp` and `/v1/*` request
+runs the middleware in `src/http/pipeline.ts`, in order: `configured` (validated config, 500
+"server misconfigured" otherwise), `traced` (request id, span, telemetry flushed once the body is
+sent), `preflight` (`/mcp` only: a CORS preflight needs no key), `authenticated` (401, failures
+rate-limited per IP), `limited` (the client's rate limit) and `withSdk` (the SDK as this client
+calls it, its usage recorded and its cap enforced). Each step stores what it found on the Hono
+context (`src/http/context.ts`), so routes read the client, telemetry and SDK instead of
+rebuilding them. The `/v1` routes are `src/rest.ts`; the MCP endpoint is `src/http/mcp.ts`.
+Anything unexpected is answered "internal error" with the request id, and the span records it.
+`/health` runs none of this.
+
 ## Clients and auth
 
-`MCPY_CLIENTS` maps names to keys (`name:key[:admin]`; keys may contain ":").
+`MCPY_CLIENTS` maps names to keys (`name[/label]:key[:admin][:tools]`; keys may contain ":").
+A `+`-joined list of tool names (the SDK's `ToolName`s plus the server's `usage` and `usage_log`)
+limits a client's tools: `registerMcpyTools(server, api, { tools })` mounts only those, and REST
+answers 403 on every other route. An unknown name is refused at startup. `USER_TOOLS` and
+`ADMIN_TOOLS` (comma separated; unset: every tool) are the most each role may be given: a client
+without a list gets its role's tools, and one whose list goes beyond them is refused at startup.
+A name may own several labeled keys (one per app); everything below (rate
+limit, cap, usage) is per name, and the label only marks log rows.
 A key is accepted as `Authorization: Bearer`, `X-API-Key`, or `?key=` (for
 URL-only web agents). Each client has its own rate limit (Workers Rate
 Limiting binding) and shows up by name in logs, traces and metrics. Failed
@@ -208,8 +254,10 @@ limit keeps each client's total for the UTC day in its own Durable Object
 Usage: the server wraps the SDK it hands each request (usage/recorder.ts)
 so every call yields log rows from its input and result: tool, query (URL or
 search text), the other args as JSON (headers, body, script and cursor are
-never logged), domain, store (one row per store for shopping_search, with
-that store's cost), status, cache hit, attempts, duration and cost. The cost
+never logged), domain, store (one row per store for shopping_search and shopping_cards, with
+that store's cost), status, error code and `error_detail` (the message and
+details the caller got, from `toMcpyError`, so never an unexpected error's
+own text), cache hit, attempts, duration and cost. The cost
 comes through a spend limit wrapping the client's own, so failed calls count
 too. Rows are written after the response to one `UsageLog` Durable Object
 (one SQLite table for every client, 30 days); the `usage` / `usage_log`
@@ -224,7 +272,7 @@ spend per cap. The pages live elsewhere: the maintainers' dashboard (dash.ly.tl,
 its own repository, behind Cloudflare Access) reads this route and
 `/v1/usage/log` over a service binding with an admin key. This server serves
 no pages and no static assets (removed 2026-11-25), and the lytl deployment
-answers on tools.ly.tl only (`workers_dev` and `preview_urls` off). Page
+answers on omnitoolkit.app and tools.ly.tl only (`workers_dev` and `preview_urls` off). Page
 attempt spans also carry the target host, so telemetry has cost per domain too.
 
 Owner alerts: the call context can also carry an `onQuota` sink. The chain

@@ -2,6 +2,8 @@
  * REST front door, built only on the public SDK.
  *
  *   GET|POST /v1/fetch   /v1/grep   /v1/search   /v1/papers    (same fields as the SDK)
+ *   GET|POST /v1/shopping[/cards|/fashion|/similar|/item]   /v1/crypto/market|coin
+ *   A client given a list of tools (clients.ts) gets forbidden outside them.
  *   e.g. GET /v1/search?query=rust&type=news&recency=week&country=us&sites=github.com,lwn.net
  *   GET|POST /v1/usage  /v1/usage/log              (the caller's own usage; admins may pass client)
  *   GET      /v1/admin/dashboard                   (admin clients only: the data dash.ly.tl shows)
@@ -9,110 +11,141 @@
  *   GET      /v1/admin/spending                    (admin clients only: today's spend per client)
  *
  * POST takes a JSON body; GET takes the same fields as query parameters so
- * URL-only agents can call it. Responses are JSON; errors use ErrorBody.
+ * URL-only agents can call it (query.ts reads them by the route's schema).
+ * A parameter the tool does not take is refused either way. Responses are
+ * JSON; errors use ErrorBody.
  */
 
-import { ErrorCode, McpyError, RestRoute, type McpyApi } from "mcpy";
-import { ClientRole, type Client } from "./clients.js";
-import { secondsUntilReset } from "./budget.js";
-import type { ProviderSetup } from "./providers.js";
+import {
+  CryptoCoinInputSchema,
+  CryptoMarketInputSchema,
+  ErrorCode,
+  FetchInputSchema,
+  GrepInputSchema,
+  McpyError,
+  PaperSearchInputSchema,
+  RestRoute,
+  SearchInputSchema,
+  ShoppingFashionInputSchema,
+  ShoppingSimilarInputSchema,
+  ToolName,
+  ShoppingCardsInputSchema,
+  ShoppingItemInputSchema,
+  ShoppingSearchInputSchema,
+  type McpyApi,
+} from "mcpy";
+import { Hono, type MiddlewareHandler } from "hono";
+import type { z } from "zod";
+import { secondsUntilReset, spendingReport } from "./budget.js";
+import { ClientRole, clientNames, configuredClients, mayUse, UsageTool, type Client } from "./clients.js";
+import { Path, type AppEnv } from "./http/context.js";
+import { fromQuery } from "./query.js";
 import { dashboardData, UsageRoute, usageLogFor, usageSummary, type UsageDeps } from "./usage/api.js";
+import { DashboardInputSchema, UsageInputSchema, UsageLogInputSchema } from "./usage/schema.js";
 
 export const AdminRoute = { Providers: "/v1/admin/providers", Spending: "/v1/admin/spending" } as const;
-
-/** What the admin routes report on. */
-export interface AdminView {
-  providers: ProviderSetup;
-  /** Undefined when no BUDGET binding is configured. */
-  spending?: () => Promise<unknown>;
-}
 
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...headers } });
 
 export const errorResponse = (err: McpyError, headers: Record<string, string> = {}) => json(err.toJSON(), err.httpStatus, headers);
 
-const NUMERIC = new Set(["limit", "days", "offset", "max_chars", "max_age", "context", "max_matches", "max_results", "page", "year_from", "year_to"]);
-const BOOLEAN = new Set(["literal", "open_access", "paid_only", "errors_only", "cache_hits_only"]);
-const LIST = new Set(["sites", "exclude_sites", "symbols"]);
-
-/**
- * Query strings are untyped: coerce the known numeric, boolean and list
- * fields (lists are comma-separated: sites=a.com,b.org).
- */
-function fromQuery(params: URLSearchParams): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of params) {
-    if (k === "key") continue; // credentials, not input
-    if (NUMERIC.has(k) && /^\d+$/.test(v)) out[k] = Number(v);
-    else if (BOOLEAN.has(k) && (v === "true" || v === "false")) out[k] = v === "true";
-    else if (LIST.has(k)) out[k] = v.split(",").map((s) => s.trim()).filter(Boolean);
-    else out[k] = v;
-  }
-  return out;
-}
-
-async function readInput(request: Request, url: URL): Promise<unknown> {
-  if (request.method === "GET") return fromQuery(url.searchParams);
+async function readInput(request: Request, url: URL, schema: z.ZodType): Promise<unknown> {
+  if (request.method === "GET") return fromQuery(url.searchParams, schema);
   const body = await request.json().catch(() => undefined);
   if (body && typeof body === "object" && !Array.isArray(body)) return body;
   throw new McpyError(ErrorCode.InvalidInput, "body must be a JSON object");
 }
 
-const OPERATIONS: Record<RestRoute, (api: McpyApi, input: unknown) => Promise<unknown>> = {
-  // The SDK validates input with zod; `never` hands it the raw value.
-  [RestRoute.Fetch]: (api, input) => api.fetch(input as never),
-  [RestRoute.Grep]: (api, input) => api.grep(input as never),
-  [RestRoute.Search]: (api, input) => api.search(input as never),
-  [RestRoute.Papers]: (api, input) => api.papers(input as never),
-  [RestRoute.Shopping]: (api, input) => api.shopping(input as never),
-  [RestRoute.ShoppingItem]: (api, input) => api.shoppingItem(input as never),
-  [RestRoute.CryptoMarket]: (api, input) => api.cryptoMarket(input as never),
-  [RestRoute.CryptoCoin]: (api, input) => api.cryptoCoin(input as never),
+type Operation = { tool: ToolName; schema: z.ZodType; run: (api: McpyApi, input: unknown) => Promise<unknown> };
+
+const noAccess = (what: string) => errorResponse(new McpyError(ErrorCode.Forbidden, `this key has no access to ${what}`));
+
+const OPERATIONS: Record<RestRoute, Operation> = {
+  // The SDK validates input with zod; `never` hands it the raw value. The
+  // schema tells a GET query string's lists and numbers apart.
+  [RestRoute.Fetch]: { tool: ToolName.Fetch, schema: FetchInputSchema, run: (api, input) => api.fetch(input as never) },
+  [RestRoute.Grep]: { tool: ToolName.Grep, schema: GrepInputSchema, run: (api, input) => api.grep(input as never) },
+  [RestRoute.Search]: { tool: ToolName.Search, schema: SearchInputSchema, run: (api, input) => api.search(input as never) },
+  [RestRoute.Papers]: { tool: ToolName.Papers, schema: PaperSearchInputSchema, run: (api, input) => api.papers(input as never) },
+  [RestRoute.Shopping]: { tool: ToolName.Shopping, schema: ShoppingSearchInputSchema, run: (api, input) => api.shopping(input as never) },
+  [RestRoute.ShoppingCards]: { tool: ToolName.ShoppingCards, schema: ShoppingCardsInputSchema, run: (api, input) => api.shoppingCards(input as never) },
+  [RestRoute.ShoppingItem]: { tool: ToolName.ShoppingItem, schema: ShoppingItemInputSchema, run: (api, input) => api.shoppingItem(input as never) },
+  [RestRoute.ShoppingFashion]: { tool: ToolName.ShoppingFashion, schema: ShoppingFashionInputSchema, run: (api, input) => api.shoppingFashion(input as never) },
+  [RestRoute.ShoppingSimilar]: { tool: ToolName.ShoppingSimilar, schema: ShoppingSimilarInputSchema, run: (api, input) => api.shoppingSimilar(input as never) },
+  [RestRoute.CryptoMarket]: { tool: ToolName.CryptoMarket, schema: CryptoMarketInputSchema, run: (api, input) => api.cryptoMarket(input as never) },
+  [RestRoute.CryptoCoin]: { tool: ToolName.CryptoCoin, schema: CryptoCoinInputSchema, run: (api, input) => api.cryptoCoin(input as never) },
 };
 
-export async function handleRest(request: Request, url: URL, api: McpyApi, client: Client, admin: AdminView, usage?: UsageDeps): Promise<Response> {
-  const isAdminRoute = Object.values(AdminRoute).includes(url.pathname as (typeof AdminRoute)[keyof typeof AdminRoute]);
-  if (isAdminRoute && client.role !== ClientRole.Admin) return errorResponse(new McpyError(ErrorCode.Forbidden, "admin only"));
-  if (url.pathname === AdminRoute.Spending) {
-    if (!admin.spending) return errorResponse(new McpyError(ErrorCode.NotFound, "spending caps are not configured (no BUDGET binding)"));
-    return json(await admin.spending());
-  }
-  if (url.pathname === AdminRoute.Providers) {
-    const { providers } = admin;
-    return json({
-      pages: providers.pages.map((p) => p.id),
-      search: providers.search.map((p) => p.id),
-      papers: providers.papers.map((p) => p.id),
-      listings: providers.listings.map((p) => p.id),
-      crypto: providers.crypto.map((p) => p.id),
-      skipped: providers.skipped,
-    });
-  }
+type UsageRead = (client: Client, input: unknown, deps: UsageDeps) => Promise<unknown>;
 
-  if (url.pathname === UsageRoute.Summary || url.pathname === UsageRoute.Log || url.pathname === UsageRoute.Dashboard) {
+/** Each usage route's input, reader and the tool a client needs for it (the dashboard reads the summary). */
+const USAGE_ROUTES: Record<(typeof UsageRoute)[keyof typeof UsageRoute], { schema: z.ZodType; tool: UsageTool; read: UsageRead }> = {
+  [UsageRoute.Summary]: { schema: UsageInputSchema, tool: UsageTool.Summary, read: usageSummary as UsageRead },
+  [UsageRoute.Log]: { schema: UsageLogInputSchema, tool: UsageTool.Log, read: usageLogFor as UsageRead },
+  [UsageRoute.Dashboard]: { schema: DashboardInputSchema, tool: UsageTool.Summary, read: dashboardData as UsageRead },
+};
+
+const adminOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (c.get("client").role !== ClientRole.Admin) return errorResponse(new McpyError(ErrorCode.Forbidden, "admin only"));
+  await next();
+};
+
+/** Our own error, or "internal error" for anything else: a caller never sees an unexpected message. */
+const asMcpyError = (err: unknown) => (err instanceof McpyError ? err : new McpyError(ErrorCode.Internal, "internal error"));
+
+/** The /v1 routes; mounted behind the request pipeline (http/pipeline.ts), so the client is known. */
+export const restRoutes = new Hono<AppEnv>();
+
+restRoutes.all(AdminRoute.Spending, adminOnly, async (c) => {
+  const budget = c.env.BUDGET;
+  if (!budget) return errorResponse(new McpyError(ErrorCode.NotFound, "spending caps are not configured (no BUDGET binding)"));
+  const config = c.get("config");
+  return json(await spendingReport(budget, clientNames(configuredClients(config)), config.DAILY_BUDGET_USD, config.CLIENT_DAILY_BUDGETS_USD));
+});
+
+restRoutes.all(AdminRoute.Providers, adminOnly, (c) => {
+  const providers = c.get("providers");
+  return json({
+    pages: providers.pages.map((p) => p.id),
+    search: providers.search.map((p) => p.id),
+    papers: providers.papers.map((p) => p.id),
+    listings: providers.listings.map((p) => p.id),
+    crypto: providers.crypto.map((p) => p.id),
+    skipped: providers.skipped,
+  });
+});
+
+for (const [path, route] of Object.entries(USAGE_ROUTES)) {
+  restRoutes.all(path, async (c) => {
+    const client = c.get("client");
+    if (!mayUse(client, route.tool)) return noAccess(route.tool);
+    const usage = c.get("usage");
     if (!usage) return errorResponse(new McpyError(ErrorCode.NotFound, "usage is not recorded (no USAGE binding)"));
-    const read = url.pathname === UsageRoute.Summary ? usageSummary : url.pathname === UsageRoute.Log ? usageLogFor : dashboardData;
     try {
-      return json(await read(client, await readInput(request, url), usage));
+      return json(await route.read(client, await readInput(c.req.raw, new URL(c.req.url), route.schema), usage));
     } catch (err) {
-      return errorResponse(err instanceof McpyError ? err : new McpyError(ErrorCode.Internal, "internal error"));
+      return errorResponse(asMcpyError(err));
     }
-  }
-
-  const operation = OPERATIONS[url.pathname as RestRoute];
-  if (!operation) return errorResponse(new McpyError(ErrorCode.NotFound, `unknown route ${url.pathname}`));
-  if (request.method !== "GET" && request.method !== "POST") {
-    const err = new McpyError(ErrorCode.InvalidInput, "use GET or POST");
-    return json(err.toJSON(), 405, { Allow: "GET, POST" });
-  }
-
-  try {
-    return json(await operation(api, await readInput(request, url)));
-  } catch (err) {
-    const error = err instanceof McpyError ? err : new McpyError(ErrorCode.Internal, "internal error");
-    // Caps reset at midnight UTC: tell callers when retrying is worth it.
-    const headers: Record<string, string> = error.code === ErrorCode.BudgetExceeded ? { "Retry-After": String(secondsUntilReset(new Date())) } : {};
-    return errorResponse(error, headers);
-  }
+  });
 }
+
+for (const [path, operation] of Object.entries(OPERATIONS)) {
+  restRoutes.all(path, async (c) => {
+    if (!mayUse(c.get("client"), operation.tool)) return noAccess(operation.tool);
+    if (c.req.method !== "GET" && c.req.method !== "POST") {
+      const err = new McpyError(ErrorCode.InvalidInput, "use GET or POST");
+      return json(err.toJSON(), 405, { Allow: "GET, POST" });
+    }
+    try {
+      return json(await operation.run(c.get("api"), await readInput(c.req.raw, new URL(c.req.url), operation.schema)));
+    } catch (err) {
+      const error = asMcpyError(err);
+      // Caps reset at midnight UTC: tell callers when retrying is worth it.
+      const headers: Record<string, string> = error.code === ErrorCode.BudgetExceeded ? { "Retry-After": String(secondsUntilReset(new Date())) } : {};
+      return errorResponse(error, headers);
+    }
+  });
+}
+
+restRoutes.all(Path.Api, (c) => errorResponse(new McpyError(ErrorCode.NotFound, `unknown route ${c.req.path}`)));

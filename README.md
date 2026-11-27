@@ -30,6 +30,13 @@ which tool to use when, errors, and safety rules.
 | `web_grep` | `GET\|POST /v1/grep` | Find lines in a page (regex or plain text), with context |
 | `web_search` | `GET\|POST /v1/search` | Search the web, news, images, videos, shopping, jobs or places |
 | `paper_search` | `GET\|POST /v1/papers` | Search scholarly papers: authors, year, venue, citations, abstract, free PDF |
+| `shopping_search` | `POST /v1/shopping` | Listings across marketplaces, classifieds and auction sites, one row per listing, with per-site reports |
+| `shopping_cards` | `POST /v1/shopping/cards` | `shopping_search` for trading cards: game, card grade, printed language; every seller's offer on card marketplaces |
+| `shopping_fashion` | `POST /v1/shopping/fashion` | `shopping_search` for clothes, shoes and bags: The RealReal, Poshmark, Gilt, Vinted, eBay by default; resale grade (very good or better unless told), size, color |
+| `shopping_similar` | `POST /v1/shopping/similar` | Listings like one listing (its marketplace and id): exact, style, cheaper, same brand, category or shape, ranked |
+| `shopping_item` | `POST /v1/shopping/item` | One listing in full: description, photos (the first attached), item specifics; for fashion, measurements, condition notes, disclosed defects, return policy |
+| `crypto_market` | `GET\|POST /v1/crypto/market` | Coins as they are now, with whole-market totals |
+| `crypto_coin` | `GET\|POST /v1/crypto/coin` | A few coins day by day |
 
 ### Parameters
 
@@ -44,18 +51,28 @@ which tool to use when, errors, and safety rules.
 - `type`: `web`, `news`, `images`, `videos`, `shopping`, `jobs`, `places`.
 - `recency`: `hour`, `day`, `week`, `month`, `year`. `device`: `desktop`, `mobile`.
 - `country` / `language`: two-letter codes (`us`, `fr`, `en`). Hints: a source that cannot honor them still answers.
-- `sites` / `exclude_sites`: hostnames (comma-separated in GET query strings).
+- `sites` / `exclude_sites`: hostnames.
 - `mode`: `fast` (first source that answers) or `thorough` (every source that supports the request, merged; results carry `sources`, the number of sources that returned them).
 - `render: true`: run the page's JavaScript in a real browser first, for pages that fill in their content with scripts; `wait_ms` (up to 15,000) gives it extra time. Only sources that render are tried; `no_providers` when the server has none.
 - `method: "POST"` with a `body` (up to 100,000 characters) for APIs that take one; a JSON body without a `Content-Type` header is sent as `application/json`. Only a direct request sends a POST (no paid fallback), and it is never sent twice unless the target answers 408, 425 or 429. `headers`: up to 20 extra request headers (`Host`, `Content-Length` and connection headers are refused). Method, body, headers and `render` are all part of the cache key. These fields need POST /v1/fetch with a JSON body.
 - Long pages: pass the returned `next_offset` as `offset`, with the returned `version`, to read on (every part then comes from the same copy of the page), or pass a `script` (`export default (page) => value`) that runs on the whole page and returns only what it extracts, as JSON. Pages too long for one call come with a `tip` saying so.
 
+A parameter a tool does not take is refused (`invalid_input`, message
+`unsupported parameter`, one detail per parameter), never ignored. MCP tools
+advertise this (`additionalProperties: false`).
+
+GET takes the same fields as query parameters, read by each tool's own schema:
+lists comma-separated or repeated (`marketplaces=ebay,cardmarket`), numbers
+and booleans as written (`min_price=12.5`, `literal=true`), maps as JSON
+(`attributes={"Set":["Base Set"]}`).
+
 Every call is logged (the `USAGE` Durable Object, one SQLite table, 30 days):
 client, tool, query (the URL or the search text), the other args as JSON
 (never headers, bodies, scripts or cursors), domain, store, search type,
-status, cache hit, attempts, time taken, estimated cost and the backend that
+status, the error and what the caller was told about it (`error_detail`),
+cache hit, attempts, time taken, estimated cost and the backend that
 served it (an opaque `backend_id`; admins also get its name); a
-`shopping_search` logs one row per store with that store's cost. A client
+`shopping_search` or `shopping_cards` logs one row per store with that store's cost. A client
 reads its own log: `GET /v1/usage` (calls, paid calls, cache hit rate,
 errors, cost and time by tool, domain, store, backend, search type and day, plus
 today's spend against its cap; `days=1..30`) and `GET /v1/usage/log` (rows,
@@ -88,7 +105,7 @@ npm install
 cp apps/server/.dev.vars.example apps/server/.dev.vars   # local secrets, never committed
 npm run dev                                              # http://localhost:8787
 
-npx wrangler secret put MCPY_CLIENTS -c apps/server/wrangler.jsonc   # name:key[:admin],...
+npx wrangler secret put MCPY_CLIENTS -c apps/server/wrangler.jsonc   # name[/label]:key[:admin][:tools],...
 npx wrangler secret put FIRECRAWL_API_KEY -c apps/server/wrangler.jsonc
 npm run deploy
 ```
@@ -96,13 +113,24 @@ npm run deploy
 Wrangler creates the KV namespace (cache), Analytics Engine dataset
 (metrics), rate limiter and spending Durable Object on first deploy. The `lytl` environment in
 `apps/server/wrangler.jsonc` is the maintainers' deployment at
-`tools.ly.tl`, a complete custom-domain example
+`omnitoolkit.app` (and `tools.ly.tl` while its clients move over), a complete custom-domain example
 (`npm run deploy -- --env lytl`).
 
 ### Clients and keys
 
-`MCPY_CLIENTS` lists `name:key[:admin]` entries (keys 24+ characters, may
-contain ":"). A key is accepted as `Authorization: Bearer`, `X-API-Key`, or
+`MCPY_CLIENTS` lists `name[/label]:key[:admin][:tools]` entries (keys 24+ characters, may
+contain ":"). A `+`-joined list of tool names limits what a client sees:
+`marianna:<key>:shopping_fashion+shopping_similar+shopping_item` lists only those
+three over MCP and gets 403 on every other REST route. Any MCP tool name works,
+plus `usage` and `usage_log` (the client's own usage); an unknown name stops the
+Worker from starting. Without a list a client has every tool its role may have.
+`USER_TOOLS` and `ADMIN_TOOLS` (vars, comma separated) cap each role:
+`USER_TOOLS=shopping_fashion,shopping_similar,shopping_item,usage` gives every
+user key at most those, and an entry listing more is refused at startup. Unset,
+a role may have every tool. A client may hold several keys, one per app, all under its one
+rate limit, daily cap and usage: `elie/claude:<key1>,elie/chatgpt:<key2>`. The
+label is logged with each call (`key_label`), so a leaked key can be found and
+replaced on its own; one name's keys need distinct labels and the same role. A key is accepted as `Authorization: Bearer`, `X-API-Key`, or
 `?key=` for web agents that can only be given a URL. Give those their own
 key: URLs can end up in browser history and proxy logs. (Cloudflare
 invocation logs, which record full URLs, are disabled in `wrangler.jsonc`.)

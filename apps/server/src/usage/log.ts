@@ -31,8 +31,16 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS calls_time ON calls (time)",
 ];
 
+/** Columns added after the table first shipped: added in place, once. */
+const ADDED_COLUMNS: readonly [name: string, type: string][] = [
+  ["error_detail", "TEXT"],
+  ["key_label", "TEXT"],
+];
+
 export function migrate(sql: SqlLike): void {
   for (const statement of SCHEMA) sql.exec(statement);
+  const have = new Set(sql.exec("PRAGMA table_info(calls)").toArray().map((c) => String(c["name"])));
+  for (const [name, type] of ADDED_COLUMNS) if (!have.has(name)) sql.exec(`ALTER TABLE calls ADD COLUMN ${name} ${type}`);
 }
 
 const nul = (v: unknown) => (v === undefined ? null : v);
@@ -48,10 +56,10 @@ export function insertRows(sql: SqlLike, rows: readonly CallRow[], now = Date.no
   for (const raw of rows) {
     const r = CallRowSchema.parse(raw);
     sql.exec(
-      `INSERT INTO calls (time, client, call_id, tool, query, domain, store, search_type, args, transport, backend_id, status, error, cache, cache_hit, attempts, duration_ms, cost_usd, results)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      Date.parse(r.time), r.client, r.call_id, r.tool, nul(r.query), nul(r.domain), nul(r.store), nul(r.search_type), JSON.stringify(r.args), nul(r.transport),
-      backendId(sql, r.backend), r.status, nul(r.error), nul(r.cache), r.cache_hit ? 1 : 0, nul(r.attempts), r.duration_ms, r.cost_usd, nul(r.results),
+      `INSERT INTO calls (time, client, key_label, call_id, tool, query, domain, store, search_type, args, transport, backend_id, status, error, error_detail, cache, cache_hit, attempts, duration_ms, cost_usd, results)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      Date.parse(r.time), r.client, nul(r.key_label), r.call_id, r.tool, nul(r.query), nul(r.domain), nul(r.store), nul(r.search_type), JSON.stringify(r.args), nul(r.transport),
+      backendId(sql, r.backend), r.status, nul(r.error), nul(r.error_detail), nul(r.cache), r.cache_hit ? 1 : 0, nul(r.attempts), r.duration_ms, r.cost_usd, nul(r.results),
     );
   }
   sql.exec("DELETE FROM calls WHERE time < ?", now - RETENTION_DAYS * DAY_MS);
@@ -136,6 +144,7 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
   return CallRowSchema.parse({
     time: new Date(Number(r["time"])).toISOString(),
     client: r["client"],
+    ...opt("key_label"),
     call_id: r["call_id"],
     tool: r["tool"],
     ...opt("query"),
@@ -148,6 +157,7 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
     ...(admin ? opt("backend") : {}),
     status: r["status"],
     ...opt("error"),
+    ...opt("error_detail"),
     ...opt("cache"),
     cache_hit: r["cache_hit"] === 1,
     ...opt("attempts"),

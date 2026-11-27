@@ -6,6 +6,7 @@
  */
 
 import { isCountry, isCurrency, isLanguage, MoneySchema, TimestampSchema, UrlSchema, type Currency } from "../services/common.js";
+import { colorOf, SizeSystemSchema } from "../services/shopping/fashion-schema.js";
 import { ListingSchema, MAX_SEARCH_DETAILS, type Listing } from "../services/shopping/schema.js";
 import { amount, count, str, timestamp } from "./readers/values.js";
 import type { RawListing, ShoppingSite } from "./types.js";
@@ -131,9 +132,25 @@ export function normalize(site: ShoppingSite, row: RawListing, pageUrl: string):
     promoted: typeof row.promoted === "boolean" ? row.promoted : undefined,
     price_converted: row.priceConverted === true && price ? true : undefined,
     image: absoluteUrl(row.image, pageUrl),
+    ...fashion(row),
     details: details(row.details),
   };
   return keepValid(candidate);
+}
+
+/** Brand, grade, sizes and colors; a value that is not one of ours is left out. */
+function fashion(row: RawListing): Record<string, unknown> {
+  const sizes = [...new Set((row.sizes ?? []).map((v) => str(v, 30)).filter((v): v is string => !!v))].slice(0, 30);
+  const colors = [...new Set((row.colors ?? []).map((v) => colorOf(v ?? undefined)).filter((v) => v !== undefined))].slice(0, 5);
+  const system = SizeSystemSchema.safeParse(typeof row.sizeSystem === "string" ? row.sizeSystem.toLowerCase() : undefined);
+  return {
+    brand: str(row.brand, 100),
+    grade: row.grade ?? undefined,
+    grade_basis: row.grade ? (row.gradeBasis ?? undefined) : undefined,
+    sizes: sizes.length ? sizes : undefined,
+    size_system: system.success ? system.data : undefined,
+    colors: colors.length ? colors : undefined,
+  };
 }
 
 function percent(value: unknown): number | undefined {

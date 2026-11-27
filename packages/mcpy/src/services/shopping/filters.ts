@@ -8,6 +8,7 @@
  */
 
 import { RequestPart, type RequestPart as Part } from "../common.js";
+import { FASHION_GRADE_ORDER } from "./fashion-schema.js";
 import { CARD_CONDITION_ORDER, ShoppingSort, type Listing, type ShoppingSearchQuery } from "./schema.js";
 import type { SiteRequest } from "../../sites/types.js";
 
@@ -58,6 +59,7 @@ export function applyFilters(rows: Listing[], input: ShoppingSearchQuery, req: S
     const wanted = input.seller.toLowerCase();
     out = byField(out, (l) => l.seller !== undefined, (l) => l.seller!.name.toLowerCase() === wanted, RequestPart.Seller, ignored);
   }
+  out = fashionFilters(out, input, ignored);
   if (input.category && !applies.category) ignored.push(RequestPart.Category);
   if (input.attributes && !applies.attributes) ignored.push(RequestPart.Attributes);
   if (!applies.sort && input.sort !== ShoppingSort.Relevance) {
@@ -67,6 +69,32 @@ export function applyFilters(rows: Listing[], input: ShoppingSearchQuery, req: S
     ignored.push(RequestPart.Sort);
   }
   return { rows: out, ignored };
+}
+
+/** "8.5", "US 8.5" and "8.5 M" all state size 8.5; "M" is not "XS M". */
+const sizeText = (v: string): string => v.toLowerCase().replace(/[^a-z0-9.½]+/g, " ").trim();
+function sizeMatches(sizes: readonly string[], wanted: readonly string[]): boolean {
+  const targets = wanted.map(sizeText);
+  return sizes.some((s) => {
+    const words = sizeText(s).split(" ");
+    return targets.some((t) => sizeText(s) === t || (!t.includes(" ") && words.includes(t) && words.length <= 2));
+  });
+}
+
+/** shopping_fashion's grade (this or better), size, size system and colors. */
+function fashionFilters(rows: Listing[], input: ShoppingSearchQuery, ignored: Part[]): Listing[] {
+  let out = rows;
+  if (input.grade) {
+    const worst = FASHION_GRADE_ORDER.indexOf(input.grade);
+    out = byField(out, (l) => l.grade !== undefined, (l) => FASHION_GRADE_ORDER.indexOf(l.grade!) <= worst, RequestPart.Grade, ignored);
+  }
+  if (input.size) out = byField(out, (l) => !!l.sizes?.length, (l) => sizeMatches(l.sizes!, input.size!), RequestPart.Size, ignored);
+  if (input.size_system) out = byField(out, (l) => l.size_system !== undefined, (l) => l.size_system === input.size_system, RequestPart.SizeSystem, ignored);
+  if (input.color) {
+    const wanted = new Set<string>(input.color);
+    out = byField(out, (l) => !!l.colors?.length, (l) => l.colors!.some((c) => wanted.has(c)), RequestPart.Color, ignored);
+  }
+  return out;
 }
 
 /** Rows sorted by `sort` when every row states the field; otherwise undefined. */

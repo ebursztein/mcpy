@@ -7,8 +7,8 @@
  * `write` after the call; recording never changes or delays the answer.
  */
 
-import { CacheStatus, CacheStatusSchema, ErrorCode, McpyError, Operation, SearchTypeSchema, type CallContext, type Mcpy, type McpyApi, type SpendLimit } from "mcpy";
-import { CallStatus, CallStatusSchema, type CallStatus as Status, MAX_ARGS_CHARS, MAX_QUERY_CHARS, UNLOGGED_ARGS, type CallRow } from "./schema.js";
+import { CacheStatus, CacheStatusSchema, Operation, SearchTypeSchema, toMcpyError, type CallContext, type Mcpy, type McpyApi, type SpendLimit } from "mcpy";
+import { CallStatus, CallStatusSchema, type CallStatus as Status, MAX_ARGS_CHARS, MAX_ERROR_DETAIL_CHARS, MAX_QUERY_CHARS, UNLOGGED_ARGS, type CallRow } from "./schema.js";
 
 type Input = Record<string, unknown>;
 type Meta = { cache?: string; attempts?: number; cost_usd?: number };
@@ -32,7 +32,7 @@ function argsOf(input: Input): Record<string, unknown> {
 }
 
 /** What every row of one call shares. */
-function baseRow(tool: Operation, input: Input, ctx: { client: string; callId: string; started: number; transport?: CallContext["transport"] }) {
+function baseRow(tool: Operation, input: Input, ctx: { client: string; keyLabel?: string; callId: string; started: number; transport?: CallContext["transport"] }) {
   // crypto calls name coins, not a URL or a query: their symbols stand in for the query.
   const symbols = Array.isArray(input["symbols"]) ? input["symbols"].filter((s): s is string => typeof s === "string").join(",") : undefined;
   input = input["url"] === undefined && input["query"] === undefined && symbols ? { ...input, query: symbols } : input;
@@ -40,6 +40,7 @@ function baseRow(tool: Operation, input: Input, ctx: { client: string; callId: s
   return {
     time: new Date(ctx.started).toISOString(),
     client: ctx.client,
+    ...(ctx.keyLabel ? { key_label: ctx.keyLabel } : {}),
     call_id: ctx.callId,
     tool,
     ...(text(input["url"] ?? input["query"], MAX_QUERY_CHARS) ? { query: text(input["url"] ?? input["query"], MAX_QUERY_CHARS) } : {}),
@@ -65,8 +66,10 @@ export function rowsFor(
 ): CallRow[] {
   const base = baseRow(tool, input, ctx);
   if (outcome.error !== undefined || !outcome.result) {
-    const code = outcome.error instanceof McpyError ? outcome.error.code : ErrorCode.Internal;
-    return [{ ...base, status: CallStatus.Error as Status, error: code, cache_hit: false, cost_usd: round(outcome.costUsd) }];
+    // Exactly what the caller was told: toMcpyError never carries an unexpected error's own text.
+    const err = toMcpyError(outcome.error);
+    const detail = [err.message, ...(err.details ?? [])].join(" | ").slice(0, MAX_ERROR_DETAIL_CHARS);
+    return [{ ...base, status: CallStatus.Error as Status, error: err.code, error_detail: detail, cache_hit: false, cost_usd: round(outcome.costUsd) }];
   }
   const meta = (outcome.result["meta"] ?? {}) as Meta;
   const parsed = CacheStatusSchema.safeParse(meta.cache);
@@ -80,7 +83,7 @@ export function rowsFor(
     return parts.map(([part, provider], i) => ({ ...perPart, store: part.slice(0, 64), ...backend(provider), status: CallStatus.Ok, cost_usd: i === 0 ? round(outcome.costUsd) : 0 }));
   }
   const reports = outcome.result["marketplaces"] as Report[] | undefined;
-  if (tool !== Operation.Shopping || !Array.isArray(reports) || reports.length === 0) {
+  if ((tool !== Operation.Shopping && tool !== Operation.ShoppingCards) || !Array.isArray(reports) || reports.length === 0) {
     return [{ ...shared, ...backend(outcome.served?.provider), status: CallStatus.Ok, cost_usd: round(outcome.costUsd), ...(resultCount(outcome.result) !== undefined ? { results: resultCount(outcome.result) } : {}) }];
   }
   // One row per store, each with its own cost; what no store accounts for goes on the first.
@@ -121,19 +124,23 @@ const METHODS: Record<keyof McpyApi, Operation> = {
   search: Operation.Search,
   papers: Operation.Papers,
   shopping: Operation.Shopping,
+  shoppingCards: Operation.ShoppingCards,
   shoppingItem: Operation.ShoppingItem,
+  shoppingFashion: Operation.ShoppingFashion,
+  shoppingSimilar: Operation.ShoppingSimilar,
   cryptoMarket: Operation.CryptoMarket,
   cryptoCoin: Operation.CryptoCoin,
 };
 
-/** The SDK for one request, with every call logged as `client`. */
-export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string }, write: (rows: CallRow[]) => void): McpyApi {
+/** The SDK for one request, with every call logged as `client` (and the key's label, when it has one). */
+export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string; keyLabel?: string | undefined }, write: (rows: CallRow[]) => void): McpyApi {
   const call = (method: keyof McpyApi) => async (input: unknown) => {
     const started = Date.now();
     const spend = counting(context.spendLimit);
     let served: { provider: string; parts?: Record<string, string> } | undefined;
-    const api = mcpy.with({ ...context, spendLimit: spend, onServed: (s) => void (served = s) });
-    const ctx = { client: context.client, callId: crypto.randomUUID(), started, transport: context.transport };
+    const { keyLabel, ...sdkContext } = context;
+    const api = mcpy.with({ ...sdkContext, spendLimit: spend, onServed: (s) => void (served = s) });
+    const ctx = { client: context.client, ...(keyLabel ? { keyLabel } : {}), callId: crypto.randomUUID(), started, transport: context.transport };
     const args = input && typeof input === "object" && !Array.isArray(input) ? (input as Input) : {};
     try {
       const result = (await (api[method] as (i: unknown) => Promise<unknown>)(input)) as Input;

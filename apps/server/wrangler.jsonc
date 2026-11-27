@@ -1,6 +1,7 @@
 // mcpy server. Generic config: anyone can deploy it as is. The "lytl"
 // environment at the bottom is the maintainers' own deployment
-// (tools.ly.tl) and doubles as an example of a custom-domain setup.
+// (omnitoolkit.app, and tools.ly.tl while its clients move over) and
+// doubles as an example of a custom-domain setup.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "mcpy",
@@ -55,8 +56,13 @@
     // npm run deploy -- --env lytl
     "lytl": {
       "name": "mcpy-lytl",
-      "routes": [{ "pattern": "tools.ly.tl", "custom_domain": true }],
-      // Served on tools.ly.tl only: no *.workers.dev or preview address beside it.
+      // omnitoolkit.app is the address people are given; tools.ly.tl stays until
+      // cardy, deepmine and the owner's own clients use the new one.
+      "routes": [
+        { "pattern": "omnitoolkit.app", "custom_domain": true },
+        { "pattern": "tools.ly.tl", "custom_domain": true }
+      ],
+      // Served on these domains only: no *.workers.dev or preview address beside them.
       "workers_dev": false,
       "preview_urls": false,
       "kv_namespaces": [{ "binding": "CACHE" }],
@@ -74,7 +80,7 @@
       "worker_loaders": [{ "binding": "LOADER" }],
       "browser": { "binding": "BROWSER" },
       "vars": {
-        "ALLOWED_HOSTNAMES": "tools.ly.tl",
+        "ALLOWED_HOSTNAMES": "omnitoolkit.app,tools.ly.tl",
         "PAGE_PROVIDERS": "direct,cloudflare_browser,firecrawl,brightdata",
         "SEARCH_PROVIDERS": "serpent,firecrawl,brightdata",
         "PAPER_PROVIDERS": "openalex,arxiv,pubmed,semantic_scholar",

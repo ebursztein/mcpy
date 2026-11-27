@@ -9,6 +9,7 @@ import type { AnalyticsDatasetLike } from "mcpy/telemetry";
 import { z } from "zod";
 import type { BrowserBindingLike } from "./browser.js";
 import type { BudgetNamespaceLike } from "./budget.js";
+import { ClientToolSchema } from "./clients.js";
 import type { WorkerLoaderLike } from "./scripts.js";
 
 export interface RateLimiterLike {
@@ -100,6 +101,9 @@ const otlpHeaders = z
 export const EnvSchema = z.object({
   // Access
   MCPY_CLIENTS: z.string().optional(),
+  /** The tools a user (or admin) client may be given, comma separated; unset: every tool. */
+  USER_TOOLS: csv(ClientToolSchema),
+  ADMIN_TOOLS: csv(ClientToolSchema),
   ALLOW_ANONYMOUS: boolVar,
   ALLOWED_HOSTNAMES: csv(z.string().min(1)),
   /** Browser origins allowed to call /mcp (e.g. a web MCP client's host). */

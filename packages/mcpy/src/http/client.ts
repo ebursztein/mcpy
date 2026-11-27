@@ -4,7 +4,7 @@ import { ProviderFailure } from "../errors.js";
 import { Attr } from "../telemetry/attributes.js";
 import type { Telemetry } from "../telemetry/telemetry.js";
 import type { SpanContext } from "../telemetry/types.js";
-import { readTextCapped } from "./body.js";
+import { readBytesCapped, readTextCapped } from "./body.js";
 import { backoffDelay, isRetryableError, isRetryableStatus, retryAfterMs, sleep, type RetryPolicy } from "./retry.js";
 import { assertPublicHttpUrl } from "./url.js";
 
@@ -43,6 +43,10 @@ export interface HttpResponse {
   text: string;
 }
 
+export interface BinaryResponse extends Omit<HttpResponse, "text"> {
+  bytes: Uint8Array;
+}
+
 export interface HttpClientOptions {
   fetch: typeof fetch;
   retry: RetryPolicy;
@@ -63,6 +67,24 @@ export class HttpClient {
   constructor(private readonly options: HttpClientOptions) {}
 
   async send(req: HttpRequest, ctx: HttpContext): Promise<HttpResponse> {
+    const { res, url } = await this.follow(req, ctx);
+    const text = await readTextCapped(res, ctx.maxBytes).catch((err) => {
+      throw toFailure(err);
+    });
+    return { status: res.status, url, headers: res.headers, text };
+  }
+
+  /** As send, with the body as bytes (photos). */
+  async bytes(req: HttpRequest, ctx: HttpContext): Promise<BinaryResponse> {
+    const { res, url } = await this.follow(req, ctx);
+    const bytes = await readBytesCapped(res, ctx.maxBytes).catch((err) => {
+      throw toFailure(err);
+    });
+    return { status: res.status, url, headers: res.headers, bytes };
+  }
+
+  /** Every redirect followed through the guard, the content type checked; the body is left unread. */
+  private async follow(req: HttpRequest, ctx: HttpContext): Promise<{ res: Response; url: string }> {
     let current = req;
     for (let hop = 0; ; hop++) {
       const res = await this.withRetries(current, ctx);
@@ -78,10 +100,7 @@ export class HttpClient {
         await discard(res);
         throw new ProviderFailure(ErrorCode.UnsupportedContent, `unsupported content type: ${contentType || "none"}`, res.status);
       }
-      const text = await readTextCapped(res, ctx.maxBytes).catch((err) => {
-        throw toFailure(err);
-      });
-      return { status: res.status, url: current.url, headers: res.headers, text };
+      return { res, url: current.url };
     }
   }
 

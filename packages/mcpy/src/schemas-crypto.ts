@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { strictInput } from "./api/input.js";
 import { enumOf } from "./enums.js";
 import { ResultMetaSchema } from "./schemas.js";
 
@@ -71,7 +72,7 @@ const HASHPRICE =
 
 // ---- crypto.market ----
 
-export const CryptoMarketInputSchema = z.object({
+export const CryptoMarketInputSchema = strictInput({
   symbols: z
     .array(symbol)
     .min(1)
@@ -172,25 +173,24 @@ const today = () => new Date().toISOString().slice(0, 10);
 const daySpan = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1;
 const daysBefore = (day: string, n: number) => new Date(Date.parse(day) - n * DAY_MS).toISOString().slice(0, 10);
 
-export const CryptoCoinInputSchema = z
-  .object({
-    symbols: z
-      .array(symbol)
-      .min(1)
-      .max(MAX_COINS)
-      .refine(eachOnce, "each symbol once")
-      .describe("Tickers, e.g. [\"BTC\", \"RVN\"]"),
-    days: z
-      .number()
-      .int()
-      .min(1)
-      .max(MAX_COIN_ROWS)
-      .optional()
-      .describe("Today and the days before it (UTC); default 1, today only. Or give from/to instead"),
-    from: isoDay.optional().describe("First UTC day, YYYY-MM-DD, for history further back"),
-    to: isoDay.optional().describe("Last UTC day, YYYY-MM-DD (with from; default today)"),
-    max_age: cryptoMaxAge(DEFAULT_CRYPTO_MAX_AGE_SECONDS.coin),
-  })
+export const CryptoCoinInputSchema = strictInput({
+  symbols: z
+    .array(symbol)
+    .min(1)
+    .max(MAX_COINS)
+    .refine(eachOnce, "each symbol once")
+    .describe("Tickers, e.g. [\"BTC\", \"RVN\"]"),
+  days: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_COIN_ROWS)
+    .optional()
+    .describe("Today and the days before it (UTC); default 1, today only. Or give from/to instead"),
+  from: isoDay.optional().describe("First UTC day, YYYY-MM-DD, for history further back"),
+  to: isoDay.optional().describe("Last UTC day, YYYY-MM-DD (with from; default today)"),
+  max_age: cryptoMaxAge(DEFAULT_CRYPTO_MAX_AGE_SECONDS.coin),
+})
   .superRefine((q, ctx) => {
     if (q.days !== undefined && (q.from !== undefined || q.to !== undefined))
       return void ctx.addIssue({ code: "custom", message: "use either days or from/to, not both", path: ["days"] });

@@ -10,6 +10,7 @@
  * data-testid="search-empty-state--title".
  */
 
+import { FashionGrade, GradeBasis } from "../../../services/shopping/fashion-schema.js";
 import { Condition, ShoppingSort } from "../../../services/shopping/schema.js";
 import { attr, blocks, first, looksBlocked, text } from "../../readers/html.js";
 import { q, str } from "../../readers/values.js";
@@ -29,6 +30,15 @@ const CONDITIONS: Readonly<Record<string, Condition>> = {
   "très bon état": Condition.Used,
   "bon état": Condition.Used,
   satisfaisant: Condition.Used,
+};
+
+/** Vinted's condition scale on the resale grade scale (the seller picks one). */
+const GRADES: Readonly<Record<string, FashionGrade>> = {
+  "neuf avec étiquette": FashionGrade.New,
+  "neuf sans étiquette": FashionGrade.New,
+  "très bon état": FashionGrade.VeryGood,
+  "bon état": FashionGrade.Good,
+  satisfaisant: FashionGrade.Fair,
 };
 
 /** "Title, Marque: X, État: Y, 21.00 €, 22.75 €" -> "Title". */
@@ -53,6 +63,9 @@ function row(card: string): RawListing | undefined {
     price: text(first(card, /--price-text">([\s\S]*?)<\//i)),
     currency: "EUR",
     condition: condition ? CONDITIONS[condition.toLowerCase()] : undefined,
+    grade: condition ? GRADES[condition.toLowerCase()] : undefined,
+    gradeBasis: GradeBasis.SellerClaim,
+    brand: text(first(card, /--description-title">([\s\S]*?)<\//i)),
     promoted: /--bump-text"/.test(card),
     image: attr(card.match(/<img[^>]*data-testid="product-item-id-\d+--image--img"[^>]*>/i)?.[0], "src"),
     details: {
@@ -71,6 +84,7 @@ export const vintedFr: ShoppingSite = {
   language: "fr",
   kind: SiteKind.Marketplace,
   listingId: (url) => /^\/items\/(\d+)/.exec(url.pathname)?.[1],
+  itemUrl: (id) => (/^\d{1,15}$/.test(id) ? `https://www.vinted.fr/items/${id}` : undefined),
   search(sq) {
     const order = SORTS[sq.sort];
     const price = `${sq.minPrice !== undefined ? `&price_from=${sq.minPrice}` : ""}${sq.maxPrice !== undefined ? `&price_to=${sq.maxPrice}` : ""}${sq.minPrice !== undefined || sq.maxPrice !== undefined ? "&currency=EUR" : ""}`;

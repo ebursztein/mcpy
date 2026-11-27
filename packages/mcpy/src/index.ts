@@ -9,12 +9,13 @@
  */
 
 export { createMcpy, Mcpy, McpyConfigSchema, type CallContext, type McpyConfig, type McpyOptions } from "./mcpy.js";
-export { RestRoute, ToolName } from "./api/routes.js";
+export { RestRoute, ToolName, ToolNameSchema } from "./api/routes.js";
+export { advertised, invalidInput, strictInput, UNSUPPORTED_PARAMETER } from "./api/input.js";
 export { MAX_GREP_OUTPUT_CHARS, MAX_SNIPPET_CHARS } from "./api/operations.js";
 export type { ScriptPage, ScriptRunner } from "./api/script.js";
 export * from "./enums.js";
 export * from "./schemas.js";
-export { McpyError } from "./errors.js";
+export { McpyError, toMcpyError } from "./errors.js";
 export { KvCache, MemoryCache, NoCache, type Cache, type KvLike } from "./engine/cache.js";
 export { EngineLimitsSchema, type EngineLimits } from "./engine/engine.js";
 export type { SpendLimit } from "./engine/meter.js";
@@ -29,4 +30,10 @@ export * from "./schemas-crypto.js";
 export { MAX_ABSTRACT_CHARS } from "./api/papers.js";
 export * from "./services/common.js";
 export * from "./services/shopping/schema.js";
+export { ShoppingCardsInputSchema, type ShoppingCardsInput } from "./services/shopping/cards.js";
+export * from "./services/shopping/fashion-schema.js";
+export { DEFAULT_FASHION_MARKETPLACES, ShoppingFashionInputSchema, type ShoppingFashionInput } from "./services/shopping/fashion.js";
+export * from "./services/shopping/item-schema.js";
+export { ShoppingSimilarInputSchema, ShoppingSimilarResultSchema, type ShoppingSimilarInput, type ShoppingSimilarResult } from "./services/shopping/similar.js";
+export { SimilarMode, SimilarModeSchema } from "./services/shopping/similar-rank.js";
 export * from "./services/shopping/marketplace.js";

@@ -99,6 +99,11 @@ export class Engine {
     return this.deps.cryptoProviders ?? [];
   }
 
+  /** The HTTP client, for operations that fetch something no provider serves (listing photos). */
+  get http(): HttpClient {
+    return this.deps.http;
+  }
+
   /** Tunables an operation kept in its own module needs (grace period, cache lifetimes). */
   get limits(): EngineLimits {
     return this.deps.limits;

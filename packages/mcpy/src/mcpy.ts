@@ -2,16 +2,14 @@ import { z } from "zod";
 import { fetchOp, grepOp, searchOp } from "./api/operations.js";
 import type { ScriptRunner } from "./api/script.js";
 import { papersOp } from "./api/papers.js";
+import { invalidInput } from "./api/input.js";
+import { ShoppingCardsInputSchema, type ShoppingCardsInput } from "./services/shopping/cards.js";
+import { fashionQuery, ShoppingFashionInputSchema, type ShoppingFashionInput } from "./services/shopping/fashion.js";
 import { shoppingItemOp } from "./services/shopping/item.js";
+import { ShoppingItemInputSchema, type ShoppingItemInput, type ShoppingItemResult } from "./services/shopping/item-schema.js";
 import { shoppingSearchOp } from "./services/shopping/service.js";
-import {
-  ShoppingItemInputSchema,
-  ShoppingSearchInputSchema,
-  type ShoppingItemInput,
-  type ShoppingItemResult,
-  type ShoppingSearchInput,
-  type ShoppingSearchResult,
-} from "./services/shopping/schema.js";
+import { ShoppingSearchInputSchema, type ShoppingSearchInput, type ShoppingSearchResult } from "./services/shopping/schema.js";
+import { shoppingSimilarOp, ShoppingSimilarInputSchema, type ShoppingSimilarInput, type ShoppingSimilarResult } from "./services/shopping/similar.js";
 import { PaperSearchInputSchema, type PaperSearchInput, type PaperSearchResult } from "./schemas-papers.js";
 import type { PaperProvider } from "./providers/paper-types.js";
 import type { ListingProvider } from "./providers/listing-types.js";
@@ -140,8 +138,20 @@ export class Mcpy implements McpyApi {
     return this.run(Operation.Shopping, ShoppingSearchInputSchema, input, (i, scope) => shoppingSearchOp(this.engine, i, scope));
   }
 
+  shoppingCards(input: ShoppingCardsInput): Promise<ShoppingSearchResult> {
+    return this.run(Operation.ShoppingCards, ShoppingCardsInputSchema, input, (i, scope) => shoppingSearchOp(this.engine, i, scope));
+  }
+
   shoppingItem(input: ShoppingItemInput): Promise<ShoppingItemResult> {
     return this.run(Operation.ShoppingItem, ShoppingItemInputSchema, input, (i, scope) => shoppingItemOp(this.engine, i, scope));
+  }
+
+  shoppingFashion(input: ShoppingFashionInput): Promise<ShoppingSearchResult> {
+    return this.run(Operation.ShoppingFashion, ShoppingFashionInputSchema, input, (i, scope) => shoppingSearchOp(this.engine, fashionQuery(i), scope));
+  }
+
+  shoppingSimilar(input: ShoppingSimilarInput): Promise<ShoppingSimilarResult> {
+    return this.run(Operation.ShoppingSimilar, ShoppingSimilarInputSchema, input, (i, scope) => shoppingSimilarOp(this.engine, i, scope));
   }
 
   cryptoMarket(input: CryptoMarketInput): Promise<CryptoMarketResult> {
@@ -171,10 +181,7 @@ export class Mcpy implements McpyApi {
     );
     try {
       const parsed = schema.safeParse(raw);
-      if (!parsed.success) {
-        const details = parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`);
-        throw new McpyError(ErrorCode.InvalidInput, "invalid input", details);
-      }
+      if (!parsed.success) throw invalidInput(parsed.error);
       const target = targetAttributes(parsed.data);
       span.setAttributes(target);
       const { result, served, outputChars } = await fn(parsed.data, { telemetry, parent: span.context, defer: this.context.defer, meter, onQuota: this.quotaReporter(telemetry, span.context) });

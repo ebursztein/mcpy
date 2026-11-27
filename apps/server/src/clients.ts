@@ -1,56 +1,148 @@
 /**
- * Named API clients. MCPY_CLIENTS holds `name:key[:role]` entries, comma
- * separated. Each key maps to a client name that shows up in every log
- * line, span and metric, and gets its own rate-limit bucket.
+ * Named API clients. MCPY_CLIENTS holds `name[/label]:key[:role][:tools]`
+ * entries, comma separated. Each key maps to a client name that shows up in every log
+ * line, span and metric; the rate limit, daily cap and usage are the name's.
+ *
+ * A client may hold several keys (one per app: `elie/claude:...,elie/chatgpt:...`),
+ * all under the same quotas. The label tells them apart in the usage log, so a
+ * leaked key can be found and replaced alone.
+ *
+ * Tools (`shopping_fashion+shopping_similar+shopping_item`) limit what a client
+ * sees: over MCP only those tools are listed, over REST the other routes answer
+ * forbidden. Without them a client has every tool. The names are the MCP tool
+ * names: the SDK's, plus the server's `usage` and `usage_log` (the client's own
+ * usage).
+ *
+ * Each role has the tools it may be given (USER_TOOLS, ADMIN_TOOLS; unset:
+ * every tool). A client without a list gets its role's tools; a client whose
+ * list goes beyond them is refused at startup, so a key is never quietly
+ * given less (or more) than its entry says.
  */
 
-import { ErrorCode, McpyError } from "mcpy";
+import { ErrorCode, McpyError, ToolName, ToolNameSchema } from "mcpy";
 import { z } from "zod";
+import type { ServerEnv } from "./env.js";
 
 export const ClientRole = { User: "user", Admin: "admin" } as const;
 export const ClientRoleSchema = z.enum([ClientRole.User, ClientRole.Admin]);
 export type ClientRole = z.infer<typeof ClientRoleSchema>;
 
+/** The server's own tools: a client's usage. */
+export const UsageTool = { Summary: "usage", Log: "usage_log" } as const;
+export const UsageToolSchema = z.enum([UsageTool.Summary, UsageTool.Log]);
+export type UsageTool = z.infer<typeof UsageToolSchema>;
+
+/** Every tool a client can be given: the SDK's and the server's. */
+export const ClientToolSchema = z.union([ToolNameSchema, UsageToolSchema]);
+export type ClientTool = z.infer<typeof ClientToolSchema>;
+
+/** The tools each role may be given; a missing or empty list: every tool. */
+export type RoleTools = Partial<Record<ClientRole, readonly ClientTool[]>>;
+
+const NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
 export const ClientSchema = z.object({
-  name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,62}$/, "client names are lowercase letters, digits, _ and -"),
+  name: z.string().regex(NAME, "client names are lowercase letters, digits, _ and -"),
+  label: z.string().regex(NAME, "key labels are lowercase letters, digits, _ and -").optional().describe("Which of the client's keys this is"),
   key: z.string().min(24, "keys must be at least 24 characters"),
   role: ClientRoleSchema.default(ClientRole.User),
+  tools: z.array(ClientToolSchema).min(1).optional().describe("Undefined: every tool"),
 });
 export type Client = z.infer<typeof ClientSchema>;
 
 /** The identity used when ALLOW_ANONYMOUS is on (local development). */
 export const ANONYMOUS: Client = { name: "anonymous", key: "", role: ClientRole.Admin };
 
-export function parseClients(raw: string | undefined): Client[] {
+export function parseClients(raw: string | undefined, roles: RoleTools = {}): Client[] {
   const entries = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const clients = entries.map((entry, index) => {
-    const { name, key, role } = splitEntry(entry);
-    const parsed = ClientSchema.safeParse({ name, key, role });
+    const parsed = ClientSchema.safeParse(splitEntry(entry));
     if (!parsed.success) {
       throw new McpyError(ErrorCode.Internal, `MCPY_CLIENTS entry ${index + 1} is invalid`, parsed.error.issues.map((i) => i.message));
     }
-    return parsed.data;
+    return withinRole(parsed.data, roles[parsed.data.role]);
   });
-  const names = new Set(clients.map((c) => c.name));
-  if (names.size !== clients.length) throw new McpyError(ErrorCode.Internal, "MCPY_CLIENTS has duplicate client names");
+  checkKeys(clients);
   return clients;
 }
 
-/**
- * `name:key[:role]`. The name ends at the first ":"; a trailing ":user" or
- * ":admin" is the role; everything between is the key, so keys may contain ":".
- */
-function splitEntry(entry: string): { name: string; key: string; role?: string } {
-  const first = entry.indexOf(":");
-  if (first < 0) return { name: entry, key: "" };
-  const name = entry.slice(0, first);
-  const key = entry.slice(first + 1);
-  const last = key.lastIndexOf(":");
-  const suffix = last >= 0 ? key.slice(last + 1) : "";
-  if (ClientRoleSchema.safeParse(suffix).success) {
-    return { name, key: key.slice(0, last), role: suffix };
+/** The client's tools held to its role's: its role's when it lists none, refused beyond them. */
+export function withinRole(client: Client, allowed: readonly ClientTool[] | undefined): Client {
+  if (!allowed?.length) return client;
+  if (!client.tools) return { ...client, tools: [...allowed] };
+  const outside = client.tools.filter((t) => !allowed.includes(t));
+  if (outside.length) throw new McpyError(ErrorCode.Internal, `MCPY_CLIENTS gives ${client.name} tools the ${client.role} role may not have: ${outside.join(", ")}`);
+  return client;
+}
+
+/** Never name the key itself: errors reach logs. */
+function checkKeys(clients: readonly Client[]): void {
+  const fail = (message: string) => {
+    throw new McpyError(ErrorCode.Internal, message);
+  };
+  // One key under two entries would silently belong to the first.
+  if (new Set(clients.map((c) => c.key)).size !== clients.length) fail("MCPY_CLIENTS uses the same key twice");
+  const seen = new Map<string, Client>();
+  for (const c of clients) {
+    const id = `${c.name}/${c.label ?? ""}`;
+    if (seen.has(id)) fail(`MCPY_CLIENTS has two keys for ${c.name}${c.label ? `/${c.label}` : ""}: give each its own label (${c.name}/claude:...)`);
+    seen.set(id, c);
+    const first = clients.find((o) => o.name === c.name)!;
+    if (first.role !== c.role) fail(`MCPY_CLIENTS gives ${c.name}'s keys different roles`);
+    if ([...(first.tools ?? [])].sort().join("+") !== [...(c.tools ?? [])].sort().join("+")) fail(`MCPY_CLIENTS gives ${c.name}'s keys different tools`);
   }
-  return { name, key };
+}
+
+/** MCPY_CLIENTS as configured, each client held to its role's tools (USER_TOOLS, ADMIN_TOOLS). */
+export function configuredClients(config: Pick<ServerEnv, "MCPY_CLIENTS" | "USER_TOOLS" | "ADMIN_TOOLS">): Client[] {
+  return parseClients(config.MCPY_CLIENTS, { [ClientRole.User]: config.USER_TOOLS, [ClientRole.Admin]: config.ADMIN_TOOLS });
+}
+
+/** Each client name once, in MCPY_CLIENTS order. */
+export function clientNames(clients: readonly Client[]): string[] {
+  return [...new Set(clients.map((c) => c.name))];
+}
+
+/** Whether the client may call this tool (a client without tools may call every one). */
+export function mayUse(client: Client, tool: ClientTool): boolean {
+  return !client.tools || client.tools.includes(tool);
+}
+
+/** The SDK tools a client's MCP session mounts (undefined: all). */
+export function sdkTools(client: Client): ToolName[] | undefined {
+  return client.tools?.filter((t): t is ToolName => ToolNameSchema.safeParse(t).success);
+}
+
+/**
+ * `name[/label]:key[:role][:tools]`. The name (and label) end at the first ":"; from the end,
+ * a `+`-joined list of tool names, then ":user" or ":admin"; everything between is the key, so
+ * keys may contain ":". A last segment that reads like tool names but names an unknown one is
+ * refused rather than taken as part of the key: a typo must not silently lock a client out.
+ */
+function splitEntry(entry: string): { name: string; label?: string; key: string; role?: string; tools?: string[] } {
+  const first = entry.indexOf(":");
+  const who = first < 0 ? entry : entry.slice(0, first);
+  const slash = who.indexOf("/");
+  const id = slash < 0 ? { name: who } : { name: who.slice(0, slash), label: who.slice(slash + 1) };
+  if (first < 0) return { ...id, key: "" };
+  let key = entry.slice(first + 1);
+  const tail = () => (key.lastIndexOf(":") >= 0 ? key.slice(key.lastIndexOf(":") + 1) : "");
+  const cut = () => (key = key.slice(0, key.lastIndexOf(":")));
+  let tools: string[] | undefined;
+  const names = tail().split("+");
+  if (tail() && names.every((t) => ClientToolSchema.safeParse(t).success)) {
+    tools = names;
+    cut();
+  } else if (/^[a-z]+_[a-z_]+(\+[a-z_]+)*$|^[a-z_]+(\+[a-z_]+)+$/.test(tail())) {
+    const unknown = names.filter((t) => !ClientToolSchema.safeParse(t).success);
+    throw new McpyError(ErrorCode.Internal, `MCPY_CLIENTS gives ${id.name} unknown tools: ${unknown.join(", ")}`);
+  }
+  let role: string | undefined;
+  if (ClientRoleSchema.safeParse(tail()).success) {
+    role = tail();
+    cut();
+  }
+  return { ...id, key, ...(role ? { role } : {}), ...(tools ? { tools } : {}) };
 }
 
 /**

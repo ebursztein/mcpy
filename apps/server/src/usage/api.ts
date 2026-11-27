@@ -5,15 +5,15 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
-import { ErrorCode, McpyError } from "mcpy";
+import { advertised, ErrorCode, invalidInput, McpyError } from "mcpy";
 import { z } from "zod";
 import { secondsUntilReset, spendingReport, spentToday, type BudgetNamespaceLike, type BudgetStub } from "../budget.js";
-import { ClientRole, type Client } from "../clients.js";
+import { ClientRole, mayUse, UsageTool, type Client } from "../clients.js";
 import { ALL_CLIENTS, LogPath, periodStart } from "./log.js";
-import { UsageInputSchema, UsageLogInputSchema, UsageLogResultSchema, UsageResultSchema, type CallRow, type UsageLogResult, type UsageResult } from "./schema.js";
+import { DashboardInputSchema, UsageInputSchema, UsageLogInputSchema, UsageLogResultSchema, UsageResultSchema, type CallRow, type UsageLogResult, type UsageResult } from "./schema.js";
 
 export const UsageRoute = { Summary: "/v1/usage", Log: "/v1/usage/log", Dashboard: "/v1/admin/dashboard" } as const;
-export const UsageTool = { Summary: "usage", Log: "usage_log" } as const;
+export { UsageTool };
 /** The single UsageLog object's name. */
 const LOG_OBJECT = "calls";
 const ORIGIN = "https://usage.internal";
@@ -53,7 +53,7 @@ function whose(caller: Client, asked: string | undefined, deps: UsageDeps): stri
 function parse<S extends z.ZodType>(schema: S, raw: unknown): z.infer<S> {
   const r = schema.safeParse(raw);
   if (r.success) return r.data;
-  throw new McpyError(ErrorCode.InvalidInput, "invalid input", r.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`));
+  throw invalidInput(r.error);
 }
 
 const round = (usd: number) => Math.round(usd * 10_000) / 10_000;
@@ -82,7 +82,7 @@ export async function usageLogFor(caller: Client, raw: unknown, deps: UsageDeps)
 /** Admin only: every client's usage, the stacked breakdowns and today's spend against each cap. */
 export async function dashboardData(caller: Client, raw: unknown, deps: UsageDeps): Promise<unknown> {
   if (caller.role !== ClientRole.Admin) throw new McpyError(ErrorCode.Forbidden, "admin only");
-  const input = parse(UsageInputSchema.omit({ client: true }), raw);
+  const input = parse(DashboardInputSchema, raw);
   const now = deps.now?.() ?? new Date();
   const [summary, stacks, spending] = await Promise.all([
     usageSummary(caller, { days: input.days, client: ALL_CLIENTS }, deps),
@@ -135,29 +135,32 @@ const fail = (err: unknown): ToolResult => {
 };
 const OWN_DATA = { readOnlyHint: true, openWorldHint: false } as const;
 
+/** The caller's usage tools: each one it may use. */
 export function registerUsageTools(server: McpServer, caller: Client, deps: UsageDeps): void {
-  server.registerTool(
-    UsageTool.Summary,
-    {
-      title: "Usage",
-      description:
-        "Your mcpy usage over the last days: calls, paid calls, cache hit rate, errors, cost and time taken, by tool, domain, store, search type and day, plus today's spend against your daily cap. Use it to see what costs money.",
-      inputSchema: UsageInputSchema,
-      outputSchema: UsageResultSchema,
-      annotations: OWN_DATA,
-    },
-    async (input) => usageSummary(caller, input, deps).then((r) => ok(r, renderUsage(r)), fail),
-  );
-  server.registerTool(
-    UsageTool.Log,
-    {
-      title: "Usage Log",
-      description:
-        "Your latest mcpy calls, newest first, one row per call (per store for shopping_search): tool, query (URL or search text), args, domain, store, status, cost, cache hit, attempts and time taken. Filter by tool, domain, store, search_type, query text, paid_only, errors_only or cache_hits_only.",
-      inputSchema: UsageLogInputSchema,
-      outputSchema: UsageLogResultSchema,
-      annotations: OWN_DATA,
-    },
-    async (input) => usageLogFor(caller, input, deps).then((r) => ok(r, renderUsageLog(r)), fail),
-  );
+  if (mayUse(caller, UsageTool.Summary))
+    server.registerTool(
+      UsageTool.Summary,
+      {
+        title: "Usage",
+        description:
+          "Your mcpy usage over the last days: calls, paid calls, cache hit rate, errors, cost and time taken, by tool, domain, store, search type and day, plus today's spend against your daily cap. Use it to see what costs money.",
+        inputSchema: advertised(UsageInputSchema),
+        outputSchema: UsageResultSchema,
+        annotations: OWN_DATA,
+      },
+      async (input) => usageSummary(caller, input, deps).then((r) => ok(r, renderUsage(r)), fail),
+    );
+  if (mayUse(caller, UsageTool.Log))
+    server.registerTool(
+      UsageTool.Log,
+      {
+        title: "Usage Log",
+        description:
+          "Your latest mcpy calls, newest first, one row per call (per store for shopping_search and shopping_cards): tool, query (URL or search text), args, domain, store, status, cost, cache hit, attempts and time taken. Filter by tool, domain, store, search_type, query text, paid_only, errors_only or cache_hits_only.",
+        inputSchema: advertised(UsageLogInputSchema),
+        outputSchema: UsageLogResultSchema,
+        annotations: OWN_DATA,
+      },
+      async (input) => usageLogFor(caller, input, deps).then((r) => ok(r, renderUsageLog(r)), fail),
+    );
 }
