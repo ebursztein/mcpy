@@ -116,8 +116,10 @@ export function sdkTools(client: Client): ToolName[] | undefined {
 /**
  * `name[/label]:key[:role][:tools]`. The name (and label) end at the first ":"; from the end,
  * a `+`-joined list of tool names, then ":user" or ":admin"; everything between is the key, so
- * keys may contain ":". A last segment that reads like tool names but names an unknown one is
- * refused rather than taken as part of the key: a typo must not silently lock a client out.
+ * keys may contain ":" (`alice:KEY:root` keeps `:root`). What looks like a mistake is refused
+ * rather than folded into the key, where it would lock the client out without a word:
+ *   - a `+` list, or a name a typo away from a tool's, that names an unknown tool;
+ *   - a role or tool list left at the end of the key: the suffixes are in the wrong order.
  */
 function splitEntry(entry: string): { name: string; label?: string; key: string; role?: string; tools?: string[] } {
   const first = entry.indexOf(":");
@@ -125,24 +127,48 @@ function splitEntry(entry: string): { name: string; label?: string; key: string;
   const slash = who.indexOf("/");
   const id = slash < 0 ? { name: who } : { name: who.slice(0, slash), label: who.slice(slash + 1) };
   if (first < 0) return { ...id, key: "" };
+  const refuse = (why: string) => {
+    throw new McpyError(ErrorCode.Internal, `MCPY_CLIENTS gives ${id.name} ${why}`);
+  };
   let key = entry.slice(first + 1);
   const tail = () => (key.lastIndexOf(":") >= 0 ? key.slice(key.lastIndexOf(":") + 1) : "");
   const cut = () => (key = key.slice(0, key.lastIndexOf(":")));
   let tools: string[] | undefined;
-  const names = tail().split("+");
-  if (tail() && names.every((t) => ClientToolSchema.safeParse(t).success)) {
-    tools = names;
+  if (isToolList(tail())) {
+    tools = tail().split("+");
     cut();
-  } else if (/^[a-z]+_[a-z_]+(\+[a-z_]+)*$|^[a-z_]+(\+[a-z_]+)+$/.test(tail())) {
-    const unknown = names.filter((t) => !ClientToolSchema.safeParse(t).success);
-    throw new McpyError(ErrorCode.Internal, `MCPY_CLIENTS gives ${id.name} unknown tools: ${unknown.join(", ")}`);
+  } else if (looksLikeTools(tail())) {
+    refuse(`unknown tools: ${tail().split("+").filter((t) => !isTool(t)).map((t) => t || "(empty)").join(", ")}`);
   }
   let role: string | undefined;
   if (ClientRoleSchema.safeParse(tail()).success) {
     role = tail();
     cut();
   }
+  if (ClientRoleSchema.safeParse(tail()).success || isToolList(tail())) refuse("its role and tools in the wrong order: name:key:role:tools");
   return { ...id, key, ...(role ? { role } : {}), ...(tools ? { tools } : {}) };
+}
+
+const isTool = (name: string): boolean => ClientToolSchema.safeParse(name).success;
+const isToolList = (segment: string): boolean => segment !== "" && segment.split("+").every(isTool);
+const TOOL_NAMES: readonly string[] = ClientToolSchema.options.flatMap((o) => o.options);
+
+/** A `+` list of words, or one word a typo or two from a tool's name (case aside). */
+function looksLikeTools(segment: string): boolean {
+  if (!/^[a-z_+]+$/i.test(segment)) return false;
+  if (segment.includes("+")) return true;
+  const word = segment.toLowerCase();
+  return TOOL_NAMES.some((t) => editDistance(word, t) <= 2);
+}
+
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length]!;
 }
 
 /**

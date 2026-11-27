@@ -236,6 +236,8 @@ limits a client's tools: `registerMcpyTools(server, api, { tools })` mounts only
 answers 403 on every other route. An unknown name is refused at startup. `USER_TOOLS` and
 `ADMIN_TOOLS` (comma separated; unset: every tool) are the most each role may be given: a client
 without a list gets its role's tools, and one whose list goes beyond them is refused at startup.
+`/v1/admin/providers` and `/v1/admin/spending` are the admin role's alone, whatever its tools;
+`/v1/admin/dashboard` reads usage, so it also needs `usage`.
 A name may own several labeled keys (one per app); everything below (rate
 limit, cap, usage) is per name, and the label only marks log rows.
 A key is accepted as `Authorization: Bearer`, `X-API-Key`, or `?key=` (for

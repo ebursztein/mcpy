@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import { strictInput } from "../../api/input.js";
+import { enumOf } from "../../enums.js";
 import { maxAgeField, ResultMetaSchema } from "../../schemas.js";
 import { TimestampSchema, UrlSchema } from "../common.js";
 import { ListingSchema } from "./schema.js";
@@ -27,9 +28,15 @@ const ReturnPolicySchema = z.object({
   description: z.string().max(1_000).optional(),
 });
 
+/** The image types MCP clients show: a photo in any other (AVIF, SVG...) is reported as a failure. */
+const photoMime = enumOf({ Jpeg: "image/jpeg", Png: "image/png", Webp: "image/webp", Gif: "image/gif" } as const);
+export const PhotoMime = photoMime.values;
+export const PhotoMimeSchema = photoMime.schema;
+export type PhotoMime = z.infer<typeof PhotoMimeSchema>;
+
 export const PhotoSchema = z.object({
   url: UrlSchema,
-  mime_type: z.string().regex(/^image\/[a-z0-9.+-]+$/),
+  mime_type: PhotoMimeSchema,
   bytes: z.number().int().positive(),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),

@@ -71,14 +71,27 @@ export function applyFilters(rows: Listing[], input: ShoppingSearchQuery, req: S
   return { rows: out, ignored };
 }
 
-/** "8.5", "US 8.5" and "8.5 M" all state size 8.5; "M" is not "XS M". */
-const sizeText = (v: string): string => v.toLowerCase().replace(/[^a-z0-9.½]+/g, " ").trim();
-function sizeMatches(sizes: readonly string[], wanted: readonly string[]): boolean {
-  const targets = wanted.map(sizeText);
-  return sizes.some((s) => {
-    const words = sizeText(s).split(" ");
-    return targets.some((t) => sizeText(s) === t || (!t.includes(" ") && words.includes(t) && words.length <= 2));
-  });
+/**
+ * The sizes a size label states. A label may give several ("EU 38 / US 8"), each with a system
+ * word in front (dropped) and, after a number, a shoe width (dropped: "8.5 M" is size 8.5).
+ * What is left is compared whole, so "M" is neither "XS M" nor the width in "8 M".
+ */
+const SYSTEM_WORDS = new Set(["us", "uk", "eu", "it", "fr", "jp", "int", "size"]);
+const WIDTHS = new Set(["n", "m", "w", "b", "d", "e", "ee", "ww", "narrow", "medium", "wide"]);
+function statedSizes(label: string): string[] {
+  return label
+    .toLowerCase()
+    .split(/[/|,]/)
+    .map((part) => {
+      const words = part.replace(/[^a-z0-9.½]+/g, " ").trim().split(" ").filter((w) => w && !SYSTEM_WORDS.has(w));
+      if (words.length === 2 && /^[0-9.½]+$/.test(words[0]!) && WIDTHS.has(words[1]!)) words.pop();
+      return words.join(" ");
+    })
+    .filter(Boolean);
+}
+export function sizeMatches(sizes: readonly string[], wanted: readonly string[]): boolean {
+  const targets = new Set(wanted.flatMap(statedSizes));
+  return sizes.some((s) => statedSizes(s).some((size) => targets.has(size)));
 }
 
 /** shopping_fashion's grade (this or better), size, size system and colors. */

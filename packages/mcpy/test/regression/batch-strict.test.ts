@@ -24,3 +24,13 @@ describe("fetch_batch input", () => {
     expect(FetchBatchInputSchema.safeParse({ requests: [{ url: "https://example.com", id: "a" }] }).success).toBe(true);
   });
 });
+
+describe("an unknown parameter inside a request", () => {
+  // Review 2026-11-27: the detail named the key but not which request held it.
+  it("is named with its request's position", async () => {
+    const { mcpy } = testMcpy({ pages: [] });
+    const err = (await mcpy.fetchBatch({ requests: [{ url: "https://example.com" }, { url: "https://example.org", colour: "red" }] } as never).catch((e: Error) => e)) as { details?: string[]; message?: string };
+    expect(err.details).toEqual([`requests.1.colour: ${UNSUPPORTED_PARAMETER}`]);
+    expect(err.message).toBe(UNSUPPORTED_PARAMETER);
+  });
+});

@@ -36,7 +36,7 @@ export interface AppVariables {
 
 export type AppEnv = { Bindings: Env; Variables: AppVariables };
 
-export const Path = { Health: "/health", Mcp: "/mcp", Api: "/v1/*" } as const;
+export const Path = { Health: "/health", Mcp: "/mcp", Api: "/v1/*", ApiRoot: "/v1" } as const;
 
 /**
  * The Worker's ExecutionContext for this request. Hono types executionCtx as

@@ -43,8 +43,17 @@ export function advertised<S extends z.ZodType>(schema: S): StandardSchemaWithJS
 
 /** The caller-facing error for input a schema refused: one detail per problem. */
 export function invalidInput(error: z.ZodError): McpyError {
-  // An unknown-key issue's message already names each key (strictInput).
-  const details = error.issues.map((i) => (i.code === "unrecognized_keys" ? i.message : `${i.path.join(".") || "input"}: ${i.message}`));
+  // An unknown-key issue's message already names each key (strictInput); a nested one
+  // ("requests.3") gets its path in front of each key, so the caller knows which.
+  const at = (path: PropertyKey[]) => (path.length ? `${path.join(".")}.` : "");
+  const details = error.issues.map((i) =>
+    i.code === "unrecognized_keys"
+      ? i.message
+          .split("; ")
+          .map((part) => at(i.path) + part)
+          .join("; ")
+      : `${i.path.join(".") || "input"}: ${i.message}`,
+  );
   const unsupported = error.issues.every((i) => i.code === "unrecognized_keys");
   return new McpyError(ErrorCode.InvalidInput, unsupported ? UNSUPPORTED_PARAMETER : "invalid input", details);
 }

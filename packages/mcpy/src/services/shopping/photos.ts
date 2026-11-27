@@ -8,11 +8,13 @@ import { ErrorCode } from "../../enums.js";
 import { ProviderFailure, toMcpyError } from "../../errors.js";
 import type { CallScope, Engine } from "../../engine/engine.js";
 import { assertPublicHttpUrl, sha256Hex } from "../../http/url.js";
-import { MAX_PHOTO_BYTES, type Photo } from "./item-schema.js";
+import { MAX_PHOTO_BYTES, PhotoMime, PhotoMimeSchema, type Photo } from "./item-schema.js";
 import { photoSize } from "./photo-size.js";
 
 const PHOTO_TIMEOUT_MS = 10_000;
 const PHOTO_TTL_SECONDS = 86_400;
+/** Only what an MCP image block can carry: an image CDN that negotiates must not answer AVIF. */
+const ACCEPT = PhotoMimeSchema.options.join(",");
 
 export interface PhotoFailure {
   url: string;
@@ -27,16 +29,19 @@ function base64(bytes: Uint8Array): string {
 
 async function photo(engine: Engine, url: string, scope: CallScope, maxAgeSeconds: number): Promise<Photo> {
   assertPublicHttpUrl(url);
-  const key = `photo:v1:${await sha256Hex(url)}`;
+  // v2: v1 entries may hold types MCP clients do not show (AVIF).
+  const key = `photo:v2:${await sha256Hex(url)}`;
   const served = await engine.cached<Photo>(key, () => PHOTO_TTL_SECONDS, maxAgeSeconds, scope, async (deadlineAt) => {
     const res = await engine.http.bytes(
-      { url, headers: { Accept: "image/avif,image/webp,image/jpeg,image/png,image/*" }, acceptContentType: (t) => /^image\//i.test(t) },
+      { url, headers: { Accept: ACCEPT }, acceptContentType: (t) => /^image\//i.test(t) },
       { signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS), deadlineAt: Math.min(deadlineAt, Date.now() + PHOTO_TIMEOUT_MS), maxBytes: MAX_PHOTO_BYTES, telemetry: scope.telemetry, parent: scope.parent },
     );
     if (res.status !== 200) throw new ProviderFailure(ErrorCode.UpstreamFailed, `HTTP ${res.status}`, res.status);
     if (!res.bytes.byteLength) throw new ProviderFailure(ErrorCode.BadResponse, "empty image");
-    const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-    const value: Photo = { url, mime_type: mime, bytes: res.bytes.byteLength, ...photoSize(res.bytes, mime), data: base64(res.bytes) };
+    const declared = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    const mime = PhotoMimeSchema.safeParse(declared === "image/jpg" ? PhotoMime.Jpeg : declared);
+    if (!mime.success) throw new ProviderFailure(ErrorCode.BadResponse, `not a JPEG, PNG, WebP or GIF image (${declared.slice(0, 60) || "no content type"})`);
+    const value: Photo = { url, mime_type: mime.data, bytes: res.bytes.byteLength, ...photoSize(res.bytes, mime.data), data: base64(res.bytes) };
     return { value, provider: "direct", attempts: [], costUsd: 0, salvaged: false };
   });
   return served.value;

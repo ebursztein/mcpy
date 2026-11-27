@@ -11,6 +11,9 @@
  *   GET      /v1/admin/dashboard                   (admin clients only: the data dash.ly.tl shows)
  *   GET      /v1/admin/providers                   (admin clients only)
  *   GET      /v1/admin/spending                    (admin clients only: today's spend per client)
+ *   The two admin routes are gated by the admin role alone, not by tools: they
+ *   are the operator's view of the server, and a tools list limits what a key
+ *   calls, not what its role is. The dashboard reads usage, so it also needs `usage`.
  *
  * POST takes a JSON body; GET takes the same fields as query parameters so
  * URL-only agents can call it (query.ts reads them by the route's schema).

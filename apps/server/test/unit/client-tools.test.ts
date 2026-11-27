@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorBodySchema, ErrorCode, RestRoute, ToolName, type McpyError } from "mcpy";
 import { ClientRole, parseClients } from "../../src/clients.js";
+import { AdminRoute } from "../../src/rest.js";
 import { UsageRoute } from "../../src/usage/api.js";
 import { ADMIN_KEY, call, INITIALIZE, makeEnv, rpc, stubNetwork, usageNamespace } from "./harness.js";
 
@@ -40,6 +41,22 @@ describe("MCPY_CLIENTS tools", () => {
     expect(parseError(`m:${FRIEND}:shoping_fashion+shopping_item`)?.message).toBe("MCPY_CLIENTS gives m unknown tools: shoping_fashion");
     // Toolset names are not tools.
     expect(parseError(`m:${FRIEND}:fashion+web`)?.message).toBe("MCPY_CLIENTS gives m unknown tools: fashion, web");
+  });
+
+  // Review 2026-11-27: these were folded into the key, locking the client out without a word.
+  it.each([
+    ["a misspelled single tool", `m:${FRIEND}:usge`, "unknown tools: usge"],
+    ["a trailing +", `m:${FRIEND}:web_fetch+`, "unknown tools: (empty)"],
+    ["a capitalized tool", `m:${FRIEND}:Web_fetch`, "unknown tools: Web_fetch"],
+    ["tools before the role", `m:${FRIEND}:usage:admin`, "its role and tools in the wrong order: name:key:role:tools"],
+    ["the role twice", `m:${FRIEND}:admin:admin`, "its role and tools in the wrong order: name:key:role:tools"],
+  ])("refuses %s", (_label, raw, message) => {
+    expect(parseError(raw)?.message).toBe(`MCPY_CLIENTS gives m ${message}`);
+  });
+
+  it("keeps a key whose last segment is a word unlike any tool, as main did", () => {
+    expect(parseClients(`m:${FRIEND}:def_ghi`)[0]).toMatchObject({ key: `${FRIEND}:def_ghi`, role: ClientRole.User });
+    expect(parseClients(`m:${FRIEND}:def_ghi:admin:web_fetch`)[0]).toMatchObject({ key: `${FRIEND}:def_ghi`, role: ClientRole.Admin, tools: [ToolName.Fetch] });
   });
 
   it("refuses different tools for keys of one client, in any order", () => {
@@ -81,6 +98,19 @@ describe("tools per role (USER_TOOLS, ADMIN_TOOLS)", () => {
     // The detail goes to the log, not to the caller.
     expect(String(logged.mock.calls[0]?.[0])).toMatch(/configuration error.*USER_TOOLS/);
     logged.mockRestore();
+  });
+});
+
+describe("admin routes", () => {
+  beforeEach(() => void stubNetwork());
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Review 2026-11-27, decided: the operator's routes follow the role, not the tools list.
+  it("stay the admin role's whatever its tools; the dashboard also needs usage", async () => {
+    const env = makeEnv({ MCPY_CLIENTS: `ops:${ADMIN_KEY}:admin:web_fetch,marianna:${FRIEND}:${FASHION.join("+")}`, USAGE: usageNamespace() });
+    expect((await call(AdminRoute.Providers, { env, key: ADMIN_KEY })).status).toBe(200);
+    expect((await call(UsageRoute.Dashboard, { env, key: ADMIN_KEY })).status).toBe(403);
+    expect((await call(AdminRoute.Providers, { env, key: FRIEND })).status).toBe(403);
   });
 });
 

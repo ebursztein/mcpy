@@ -54,7 +54,12 @@ export const traced: Middleware = async (c, next) => {
   c.set("transport", transport);
   c.set("base", base);
   c.set("span", span);
-  await next();
+  try {
+    await next();
+  } catch (thrown) {
+    // Hono hands only Error instances to onError; anything else thrown lands here.
+    c.res = unhandled(thrown instanceof Error ? thrown : new Error(String(thrown)), c);
+  }
   const response = withHeaders(c.res, c.get("ids"));
   // End the span and export telemetry when the body has been fully sent:
   // MCP replies stream, and the tool runs while the stream is read.

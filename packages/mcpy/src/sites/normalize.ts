@@ -74,7 +74,8 @@ export function absoluteUrl(value: unknown, base: string): string | undefined {
   }
 }
 
-function details(raw: RawListing["details"]): Listing["details"] {
+/** A row's details as a search listing holds them: the first MAX_SEARCH_DETAILS, keys and values clipped. */
+export function searchDetails(raw: RawListing["details"]): Listing["details"] {
   if (!raw) return undefined;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw)) {
@@ -133,7 +134,7 @@ export function normalize(site: ShoppingSite, row: RawListing, pageUrl: string):
     price_converted: row.priceConverted === true && price ? true : undefined,
     image: absoluteUrl(row.image, pageUrl),
     ...fashion(row),
-    details: details(row.details),
+    details: searchDetails(row.details),
   };
   return keepValid(candidate);
 }

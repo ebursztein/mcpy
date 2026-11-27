@@ -39,6 +39,29 @@ describe("request pipeline", () => {
     expect(response.status).toBe(200);
   });
 
+  // Review 2026-11-27: the Hono port changed these from main.
+  it("answers a thrown non-Error with internal error and the request id, like any other throw", async () => {
+    const env = makeEnv({ RATE_LIMITER: { limit: () => Promise.reject("limiter said no") } });
+    const { value: response, lines } = await captureLogs(() => call(`${RestRoute.Search}?query=rust`, { env }));
+    expect(response.status).toBe(500);
+    expect(await errorOf(response)).toMatchObject({ code: ErrorCode.Internal, message: "internal error" });
+    expect(response.headers.get("X-Request-Id")).toBeTruthy();
+    expect(lines.some((l) => l.message === "unhandled error" && JSON.stringify(l).includes("limiter said no"))).toBe(true);
+  });
+
+  it("answers /v1 itself not found without asking for a key or charging the auth limiter", async () => {
+    let charged = 0;
+    const env = makeEnv({ AUTH_LIMITER: { limit: async () => ((charged += 1), { success: true }) } });
+    const response = await call("/v1", { key: null, env });
+    expect(response.status).toBe(404);
+    expect((await errorOf(response)).message).toBe("not found");
+    expect(charged).toBe(0);
+  });
+
+  it("answers /health on any method", async () => {
+    for (const method of ["GET", "HEAD", "POST"]) expect((await call("/health", { key: null, method })).status).toBe(200);
+  });
+
   it("matches /mcp and /v1 routes exactly: a trailing slash is not the route", async () => {
     const mcp = await call("/mcp/", { key: null });
     expect(mcp.status).toBe(404);

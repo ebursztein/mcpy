@@ -12,6 +12,7 @@ import { z } from "zod";
 import { strictInput } from "../../api/input.js";
 import type { CallScope, Engine } from "../../engine/engine.js";
 import { ResultMetaSchema, maxAgeField } from "../../schemas.js";
+import { searchDetails } from "../../sites/normalize.js";
 import { SITES } from "../../sites/registry.js";
 import { fashionSites } from "../../sites/fashion/index.js";
 import { ErrorCode } from "../../enums.js";
@@ -54,7 +55,8 @@ export async function shoppingSimilarOp(engine: Engine, input: z.infer<typeof Sh
   if (!url) throw new McpyError(ErrorCode.InvalidInput, `${input.marketplace} listings cannot be looked up by id`, ["shopping_similar reads fashion stores, Vinted and eBay"]);
   const read = await shoppingItemOp(engine, { url, images: 0, max_age: input.max_age }, scope);
   const { photos: _p, photo_failures: _f, images: _i, observed_at: _o, meta: _m, measurements: _me, condition_notes: _c, defects: _d, return_policy: _r, description, ...listing } = read.result;
-  const source = ListingSchema.parse({ ...listing, ...(description ? { description: description.slice(0, 1_200) } : {}) });
+  // The item's details are looser than a listing's (more of them, longer): clip them as a search row's are.
+  const source = ListingSchema.parse({ ...listing, details: searchDetails(listing.details), ...(description ? { description: description.slice(0, 1_200) } : {}) });
   const site = SITES[source.marketplace];
   const fashion = FASHION_KEYS.has(source.marketplace) || source.grade !== undefined;
   const marketplaces: Marketplace[] = input.marketplaces ?? (fashion ? [...DEFAULT_FASHION_MARKETPLACES] : [source.marketplace]);

@@ -17,7 +17,10 @@ export { UsageLog } from "./usage/log.js";
 
 const app = new Hono<AppEnv>();
 
-app.get(Path.Health, () => json({ ok: true, name: "mcpy", version: SERVICE_VERSION }));
+// Any method, as before Hono: a monitor may probe with HEAD or POST.
+app.all(Path.Health, () => json({ ok: true, name: "mcpy", version: SERVICE_VERSION }));
+// "/v1/*" also matches "/v1" itself, which is no route: answer it before the pipeline asks for a key.
+app.all(Path.ApiRoot, () => errorResponse(new McpyError(ErrorCode.NotFound, "not found")));
 
 app.use(Path.Mcp, configured, traced, preflight, authenticated, limited, withSdk);
 app.all(Path.Mcp, mcpRoute);
