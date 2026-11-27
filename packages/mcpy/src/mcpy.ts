@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { fetchOp, grepOp, searchOp } from "./api/operations.js";
+import { runFetchBatch } from "./api/batch.js";
+import type { FetchBatchInput, FetchBatchResult } from "./schemas-batch.js";
 import type { ScriptRunner } from "./api/script.js";
 import { papersOp } from "./api/papers.js";
 import { invalidInput } from "./api/input.js";
@@ -122,6 +124,11 @@ export class Mcpy implements McpyApi {
     return this.run(Operation.Fetch, FetchInputSchema, input, (i, scope) => fetchOp(this.engine, i, this.defaultUserAgent, scope, this.scripts));
   }
 
+  /** Each request is a fetch of its own: its own cache, spending, span and log line. */
+  fetchBatch(input: FetchBatchInput): Promise<FetchBatchResult> {
+    return runFetchBatch((request) => this.fetch(request), input);
+  }
+
   grep(input: GrepInput): Promise<GrepResult> {
     return this.run(Operation.Grep, GrepInputSchema, input, (i, scope) => grepOp(this.engine, i, this.defaultUserAgent, scope));
   }
@@ -184,7 +191,14 @@ export class Mcpy implements McpyApi {
       if (!parsed.success) throw invalidInput(parsed.error);
       const target = targetAttributes(parsed.data);
       span.setAttributes(target);
-      const { result, served, outputChars } = await fn(parsed.data, { telemetry, parent: span.context, defer: this.context.defer, meter, onQuota: this.quotaReporter(telemetry, span.context) });
+      const { result, served, outputChars } = await fn(parsed.data, {
+        telemetry,
+        parent: span.context,
+        defer: this.context.defer,
+        meter,
+        onQuota: this.quotaReporter(telemetry, span.context),
+        ...(this.context.client ? { client: this.context.client } : {}),
+      });
       const facts = {
         [Attr.Cache]: served.cache,
         [Attr.Attempts]: served.attempts,

@@ -28,6 +28,8 @@ export interface AppVariables {
   /** The SDK as this client calls it: its usage recorded, its cap enforced. */
   api: McpyApi;
   providers: ProviderSetup;
+  /** The client's daily cap in USD; undefined: none. */
+  cap?: number;
   /** Undefined without the USAGE binding. */
   usage?: UsageDeps;
 }

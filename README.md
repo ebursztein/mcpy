@@ -54,7 +54,9 @@ which tool to use when, errors, and safety rules.
 - `sites` / `exclude_sites`: hostnames.
 - `mode`: `fast` (first source that answers) or `thorough` (every source that supports the request, merged; results carry `sources`, the number of sources that returned them).
 - `render: true`: run the page's JavaScript in a real browser first, for pages that fill in their content with scripts; `wait_ms` (up to 15,000) gives it extra time. Only sources that render are tried; `no_providers` when the server has none.
-- `method: "POST"` with a `body` (up to 100,000 characters) for APIs that take one; a JSON body without a `Content-Type` header is sent as `application/json`. Only a direct request sends a POST (no paid fallback), and it is never sent twice unless the target answers 408, 425 or 429. `headers`: up to 20 extra request headers (`Host`, `Content-Length` and connection headers are refused). Method, body, headers and `render` are all part of the cache key. These fields need POST /v1/fetch with a JSON body.
+- `method`: `GET` (default), `HEAD`, or `POST`, `PUT`, `PATCH`, `DELETE` with a `body` (up to 100,000 characters) for APIs that take one; a JSON body without a `Content-Type` header is sent as `application/json`. Only a direct request sends a method other than GET (no paid fallback). A POST or PATCH is never sent twice unless the target answers 408, 425 or 429; PUT and DELETE retry as GETs do. `headers`: up to 20 extra request headers (`Host`, `Content-Length` and connection headers are refused). Method, body, headers and `render` are all part of the cache key. These fields need POST /v1/fetch with a JSON body.
+- `max_age` on fetch and grep defaults to an hour for GET and HEAD, and to 0 for POST, PUT, PATCH and DELETE: a write reaches the site every time unless you pass one (a JSON-RPC read, say). A write's cached answer is kept for the client that sent it; a read's is shared.
+- Batch: `POST /v1/fetch/batch` with `{"requests": [...]}` takes up to 64 fetch inputs and answers each in order, `{"result": ...}` or `{"error": ...}`; one failing never fails the others; give a request an `id` and its answer carries it. At most 6 requests are in flight, 4 to any one site, identical reads in a batch are fetched once (every write is sent), and a request not started within 25 s is answered `timeout` without being sent. Each request is a fetch of its own (its `max_age`, `free_only`, spending, usage row), and each request counts against the per-key rate limit as the call it replaces: a batch of N counts N, and one the limit has no room for is refused (429) before any of it runs. `meta` totals `cost_usd`, `fetched`, `deduplicated`, `cache_hits` and `failed`. SDK: `mcpy.fetchBatch({ requests })`.
 - Long pages: pass the returned `next_offset` as `offset`, with the returned `version`, to read on (every part then comes from the same copy of the page), or pass a `script` (`export default (page) => value`) that runs on the whole page and returns only what it extracts, as JSON. Pages too long for one call come with a `tip` saying so.
 
 A parameter a tool does not take is refused (`invalid_input`, message
@@ -148,6 +150,23 @@ and free sources (direct fetch, arXiv, PubMed); when those cannot answer it
 gets `budget_exceeded` (429) with `Retry-After` until midnight UTC. Totals
 live in the `BUDGET` Durable Object, one per client; requests already in
 flight when the cap is crossed still finish.
+
+Every REST operation's response says where the client stands, so it can
+pace itself without calling `/v1/usage`:
+
+| Header | Value |
+| --- | --- |
+| `X-Mcpy-Cache` | `hit`, `miss` or `bypass` (answered calls) |
+| `X-Mcpy-Cost-Usd` | what this call counted against the cap (answered calls) |
+| `X-Mcpy-Budget-Used-Usd` | today's spend, this call included (clients with a cap) |
+| `X-Mcpy-Budget-Limit-Usd` | the daily cap |
+| `X-Mcpy-Budget-Remaining-Usd` | what is left of it today |
+| `X-Mcpy-Budget-Reset` | seconds until 00:00 UTC, when the cap resets |
+| `RateLimit-Policy`, `X-RateLimit-Limit` | the per-key request limit (360 a minute) |
+
+Today's spend is read while the call runs, so calls running at the same time
+may not count each other. The request limit's own count is not reported:
+Cloudflare's rate-limit binding only answers whether a request may run.
 
 ### Alerts
 

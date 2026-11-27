@@ -176,10 +176,12 @@ by day. Contract: `schemas-crypto.ts`; sources: `providers/crypto-types.ts`; ser
 
 | Concern | Mechanism |
 | --- | --- |
-| Provider down or blocked | Fallback chain: next provider on error, HTTP 401/403/429/5xx from the target, bot challenge (judged on page title, challenge markup on small pages, challenge wording on tiny pages), or an empty HTML shell |
+| Provider down or blocked | Fallback chain: next provider on error, HTTP 401/403/429/5xx from the target, or a bot challenge (judged on page title, challenge markup on small pages, challenge wording on tiny pages). Nothing else: a 200 is the site's answer however short |
 | Sites that block cheap providers | Site routes: once a later page provider serves a site (hostname + format), the next fetch starts with it, so a blocked direct fetch or browser attempt is not paid for on every call. The providers it skips move to the end of the chain, never out of it. Routes live in the cache for `siteRouteTtlSeconds` (default 15 minutes), then the cheap providers get another chance |
+| Failed escalations | When every paid page source failed for a site (host + format), the site gets its free sources only for `paidFailureTtlSeconds` (default 15 minutes), then the paid ones get another try: a poll every minute no longer pays for the same failures on every call (deepmine, 2026-11-27). The call fails with `upstream_failed` saying the paid sources are paused |
+| Live reads that must stay free | `free_only` on fetch and grep keeps paid sources out of the call: the cache and free sources answer, and if they cannot it is an ordinary `upstream_failed` (`no_providers` when no free source can serve the request at all). For callers with other sources for a figure, which treat it as one failed source |
 | Definitive answers | 404/405/410 stop the chain; so does an API's own refusal (a 401/403 whose body is a small JSON value with no bot-wall markers, e.g. Kryptex's `{"detail":"You do not have permission..."}`), returned with its status and body; so do an unsafe target and an unsupported content type (no paid fallback) |
-| Thin but real pages | Short text, JSON or markdown is served as is. A short HTML page escalates; if no provider does better, the best one is returned and not cached |
+| Short pages | Served as is and cached, whatever their kind: mcpy does not take a short HTML page for a JavaScript shell (example.com paid a browser on every call until 2026-11-27). A page that needs its scripts run is fetched with `render: true` |
 | Transient failures | Retry with exponential backoff and jitter on network errors, 408, 429, 5xx; honors `Retry-After`; programming errors are never retried |
 | Slow providers | Per-attempt timeout enforced by the engine (even if a provider ignores its abort signal), capped by an overall deadline |
 | Flapping providers | Circuit breaker counting only thrown provider failures, never verdicts about the target page. Providers whose failures reflect the target (direct fetch) opt out. Skipped for a cooldown; never when every provider is open |
@@ -190,10 +192,11 @@ by day. Contract: `schemas-crypto.ts`; sources: `providers/crypto-types.ts`; ser
 | Pages read in parts | A page longer than one part is also stored under its own version key (a hash of the copy), written before the first part returns; later parts pass `version` and read exactly that copy. The shared cache entry cannot promise this: it is written after the response, KV may serve an older copy for a while, and another call can replace it. A part whose copy is gone fails with `version_expired` |
 | LLM context | Hard caps on returned characters (50,000 per call), pagination, grep with bounded context and windowed long lines, short search snippets, `truncated` flags |
 | Search coverage | Search providers declare capabilities (types, recency, site filters, depth); requests go only to providers that can honor them. Country, language and device are hints. `thorough` mode asks every capable provider in parallel and merges with reciprocal rank fusion, deduplicating by normalized URL |
-| JavaScript pages | `render: true` sends a fetch only to providers that run a real browser (Cloudflare Browser Rendering through its Workers binding, then Firecrawl); `wait_ms` gives the page time to finish. Without it, a page that is a script shell but long enough to pass as content is served as is: detection cannot tell, so the caller asks |
-| Requests beyond a GET | `method`/`body`/`headers` go only to providers that declare they can send them (`PageCapabilities`); a POST reaches only a direct request, never a paid fallback. A caller's POST is retried only after 408, 425 or 429, never after a 5xx or a lost connection, and 301/302/303 turn it into a GET without its body. Caller headers cannot set `Host`, `Content-Length` or connection headers |
+| JavaScript pages | `render: true` sends a fetch only to providers that run a real browser (Cloudflare Browser Rendering through its Workers binding, then Firecrawl); `wait_ms` gives the page time to finish. Without it, a script shell is served as is, however short: mcpy does not guess, the caller asks |
+| Requests beyond a GET | `method` (GET, HEAD, POST, PUT, PATCH, DELETE), `body` (writes only) and `headers` go only to providers that declare they can send them (`PageCapabilities.methods`); any method but GET reaches only a direct request, never a paid fallback. A caller's POST or PATCH is retried only after 408, 425 or 429, never after a 5xx or a lost connection; PUT and DELETE are idempotent and retry as GETs do. A 303 (but after a HEAD), and a 301/302 after a POST, turn the request into a GET without its body; other redirects keep both. Caller headers cannot set `Host`, `Content-Length` or connection headers |
 | Cost estimates | Providers estimate per request where the bill depends on it (Firecrawl search: 2 credits per 10 results), so caps see what a call really costs |
-| Repeat requests | Cache keyed by normalized URL / query, storing the page as fetched (scripts run on it afterwards, so a new script never refetches); every call (fetch, grep, search, papers) says how old an answer it accepts with one shared `max_age` field, 0 skipping the cache; written after the response when the host offers `defer` (Workers `waitUntil`); empty search results kept 60 s only |
+| Many requests at once | `fetchBatch` / `POST /v1/fetch/batch` (up to 64; at most 6 in flight, the Worker runtime's own limit, so no request's timeout runs in its queue; 4 per host, under a browser's 6; identical reads fetched once; nothing started past a 25 s deadline) runs each request through the same `fetch` (`runFetchBatch`): the SDK over its own, the server over its recording API, so caching, `free_only`, the spending cap and one usage row per request (written together) are what a single fetch gets. A batch of N counts N against the per-key rate limit (`chargeCalls`: the binding counts one per call to it), checked before any of it runs. A request that fails is answered with its error in place |
+| Repeat requests | Cache keyed by normalized URL / query, storing the page as fetched (scripts run on it afterwards, so a new script never refetches); every call (fetch, grep, search, papers) says how old an answer it accepts with one shared `max_age` field, 0 skipping the cache, for every method: a page is keyed by what it asked (method, URL, body, headers). A write (POST, PUT, PATCH, DELETE) without `max_age` always reaches the site, since only safe methods are cacheable by default (RFC 9110); a JSON-RPC read passes its own; written after the response when the host offers `defer` (Workers `waitUntil`); empty search results kept 60 s only |
 
 ## Observability
 
@@ -220,7 +223,8 @@ sent), `preflight` (`/mcp` only: a CORS preflight needs no key), `authenticated`
 rate-limited per IP), `limited` (the client's rate limit) and `withSdk` (the SDK as this client
 calls it, its usage recorded and its cap enforced). Each step stores what it found on the Hono
 context (`src/http/context.ts`), so routes read the client, telemetry and SDK instead of
-rebuilding them. The `/v1` routes are `src/rest.ts`; the MCP endpoint is `src/http/mcp.ts`.
+rebuilding them. The `/v1` routes are `src/rest.ts` (every response carries the rate-limit policy, every
+operation its cache, cost and budget headers); the MCP endpoint is `src/http/mcp.ts`.
 Anything unexpected is answered "internal error" with the request id, and the span records it.
 `/health` runs none of this.
 
@@ -250,6 +254,8 @@ and the cache still answer; if nothing does, `budget_exceeded`). Every
 operation reports what its attempts cost, failed ones included. The server's
 limit keeps each client's total for the UTC day in its own Durable Object
 (`ClientBudget`). Costs are the providers' per-call estimates.
+REST operation responses carry the call's cache status and cost, and the client's
+spend, cap, remaining and reset as headers (`apps/server/src/call-headers.ts`; README lists them).
 
 Usage: the server wraps the SDK it hands each request (usage/recorder.ts)
 so every call yields log rows from its input and result: tool, query (URL or

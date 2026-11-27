@@ -16,9 +16,10 @@
   "kv_namespaces": [{ "binding": "CACHE" }],
   // One data point per operation and provider attempt (SQL-queryable metrics).
   "analytics_engine_datasets": [{ "binding": "TELEMETRY", "dataset": "mcpy" }],
-  // Per-client rate limit (keyed by client name).
+  // Per-client rate limit (keyed by client name). Spending is held by the daily cost caps; this only
+  // stops a runaway loop. Raised from 120 to 360 on 2026-11-27 (owner): deepmine's minute polls burst past 120.
   "ratelimits": [
-    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 360, "period": 60 } },
     // Failed authentications per client IP.
     { "name": "AUTH_LIMITER", "namespace_id": "1003", "simple": { "limit": 20, "period": 60 } }
   ],
@@ -68,7 +69,7 @@
       "kv_namespaces": [{ "binding": "CACHE" }],
       "analytics_engine_datasets": [{ "binding": "TELEMETRY", "dataset": "mcpy_lytl" }],
       "ratelimits": [
-        { "name": "RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 360, "period": 60 } },
         { "name": "AUTH_LIMITER", "namespace_id": "1004", "simple": { "limit": 20, "period": 60 } }
       ],
       "durable_objects": {
@@ -92,7 +93,10 @@
         // deepmine is our own mining operation; its daily pricing runs cost well under $0.50 (Nov 2026).
         // Raised to $1 on 2026-11-25 (owner): its normal day is about $0.24 (wemine's daily product pages),
         // and $0.50 left no room once Kryptex's refused chart reads were paid for (fixed the same day).
-        "CLIENT_DAILY_BUDGETS_USD": "cardy:1,deepmine:1",
+        // Raised to $5 on 2026-11-27 (owner): deepmine's live price polls (api.binance.com every minute,
+        // blocked direct, served by Firecrawl) passed $1 by 17:00 UTC and its reads failed over the cap.
+        // deepmine should send free_only on live reads; its other sources answer those for free.
+        "CLIENT_DAILY_BUDGETS_USD": "cardy:1,deepmine:5",
         // Answers are kept a day; each call says how old a copy it accepts (max_age).
         "PAGE_CACHE_TTL_SECONDS": "86400",
         "SEARCH_CACHE_TTL_SECONDS": "86400",

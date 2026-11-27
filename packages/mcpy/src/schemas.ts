@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import { strictInput } from "./api/input.js";
+import type { FetchBatchInput, FetchBatchResult } from "./schemas-batch.js";
 import type { PaperSearchInput, PaperSearchResult } from "./schemas-papers.js";
 import type { CryptoCoinInput, CryptoCoinResult, CryptoMarketInput, CryptoMarketResult } from "./schemas-crypto.js";
 import type { ShoppingCardsInput } from "./services/shopping/cards.js";
@@ -44,21 +45,29 @@ const url = z.string().url().max(4096).describe("Absolute http(s) URL");
 
 /** Default `max_age` of each cached operation, in seconds. */
 export const DEFAULT_MAX_AGE_SECONDS = { page: 3_600, search: 900, papers: 86_400 } as const;
+/** Default `max_age` of a write (POST, PUT, PATCH, DELETE): it always reaches the site. */
+export const DEFAULT_WRITE_MAX_AGE_SECONDS = 0;
+
+const maxAgeSeconds = z.number().int().min(0).max(30 * 86_400);
+const MAX_AGE_HINT = "86400 for data that changes daily, 60 for live data, 0 to skip the cache";
 
 /**
  * How old a cached answer a call accepts, in seconds; 0 skips the cache.
  * Every cached operation takes this one field, with its own default.
  */
 export function maxAgeField(defaultSeconds: number) {
-  return z
-    .number()
-    .int()
-    .min(0)
-    .max(30 * 86_400)
-    .default(defaultSeconds)
-    .describe(`Oldest cached answer to accept, in seconds (default ${defaultSeconds}): 86400 for data that changes daily, 60 for live data, 0 to skip the cache`);
+  return maxAgeSeconds.default(defaultSeconds).describe(`Oldest cached answer to accept, in seconds (default ${defaultSeconds}): ${MAX_AGE_HINT}`);
 }
-const pageMaxAge = maxAgeField(DEFAULT_MAX_AGE_SECONDS.page);
+/** A page's max_age: its default depends on the method, so the operation resolves it (pageMaxAgeOf). */
+const pageMaxAge = maxAgeSeconds
+  .optional()
+  .describe(
+    `Oldest cached answer to accept, in seconds: ${MAX_AGE_HINT}. Default ${DEFAULT_MAX_AGE_SECONDS.page} for GET and HEAD; for POST, PUT, PATCH and DELETE ${DEFAULT_WRITE_MAX_AGE_SECONDS}: they reach the site unless you pass one (a JSON-RPC read, say)`,
+  );
+const freeOnly = z
+  .boolean()
+  .optional()
+  .describe("Never use a paid source: only the cache and free sources answer, and if they cannot the call fails (upstream_failed). For live reads a caller can get elsewhere");
 const userAgent = UserAgentProfileSchema.optional().describe("Browser to present as (default: an honest mcpy user agent)");
 const format = PageFormatSchema.default(PageFormat.Markdown).describe("markdown (readable text) or html (raw page)");
 
@@ -72,12 +81,12 @@ const pageRequestFields = {
     .default(false)
     .describe("Run the page's JavaScript in a real browser first, for pages that load their content with scripts (slower; GET only)"),
   wait_ms: z.number().int().min(0).max(MAX_RENDER_WAIT_MS).optional().describe("With render: extra time to let the page finish loading, in ms"),
-  method: HttpMethodSchema.default(HttpMethod.Get).describe("GET, or POST to send a body (for APIs that take a JSON or form body)"),
+  method: HttpMethodSchema.default(HttpMethod.Get).describe("GET (default), HEAD, or POST, PUT, PATCH, DELETE to send a body (for APIs that take a JSON or form body)"),
   body: z
     .string()
     .max(MAX_REQUEST_BODY_CHARS)
     .optional()
-    .describe("With method POST: the request body, e.g. a JSON string. A JSON body without a content-type header is sent as application/json"),
+    .describe("With POST, PUT, PATCH or DELETE: the request body, e.g. a JSON string. A JSON body without a content-type header is sent as application/json"),
   headers: z
     .record(headerName, z.string().max(2_000))
     .optional()
@@ -110,6 +119,7 @@ export const FetchInputSchema = strictInput({
   user_agent: userAgent,
   ...pageRequestFields,
   max_age: pageMaxAge,
+  free_only: freeOnly,
 });
 
 export const GrepInputSchema = strictInput({
@@ -122,6 +132,7 @@ export const GrepInputSchema = strictInput({
   user_agent: userAgent,
   ...pageRequestFields,
   max_age: pageMaxAge,
+  free_only: freeOnly,
 });
 
 export const SearchInputSchema = strictInput({
@@ -243,4 +254,6 @@ export interface McpyApi {
   cryptoMarket(input: CryptoMarketInput): Promise<CryptoMarketResult>;
   /** crypto.coin: a few coins day by day. */
   cryptoCoin(input: CryptoCoinInput): Promise<CryptoCoinResult>;
+  /** fetch_batch: many fetches in one call, each answered on its own. */
+  fetchBatch(input: FetchBatchInput): Promise<FetchBatchResult>;
 }

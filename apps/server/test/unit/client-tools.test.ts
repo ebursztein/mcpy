@@ -109,6 +109,13 @@ describe("a client given the fashion tools", () => {
     expect(ErrorBodySchema.parse(await fashion.json()).error.code).toBe(ErrorCode.InvalidInput);
   });
 
+  it("keeps fetch_batch behind web_fetch: a batch is fetches", async () => {
+    const e = env();
+    const batch = await call(RestRoute.FetchBatch, { env: e, key: SCOUT, body: { requests: [{ url: "https://elie.net" }] } });
+    expect(batch.status).toBe(403);
+    expect(ErrorBodySchema.parse(await batch.json()).error.message).toBe("this key has no access to web_fetch");
+  });
+
   it("gives web_search+usage those two and nothing else, not even usage_log", async () => {
     const e = env();
     expect((await call(UsageRoute.Summary, { env: e, key: SCOUT })).status).toBe(200);

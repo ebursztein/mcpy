@@ -141,6 +141,7 @@ export const withSdk: Middleware = async (c, next) => {
       : mcpy.with(context),
   );
   c.set("providers", providers);
+  c.set("cap", cap);
   const usage: UsageDeps | undefined = usageLog
     ? {
         log: usageLog,

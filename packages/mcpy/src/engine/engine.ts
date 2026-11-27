@@ -3,7 +3,7 @@ import { McpyError } from "../errors.js";
 import type { HttpClient } from "../http/client.js";
 import { sha256Hex } from "../http/url.js";
 import { resolveUserAgent, type UserAgentConfig } from "../http/user-agents.js";
-import type { FetchedPage, FoundPage, PageProvider, PageRequest, ProviderCall, SearchProvider, SearchRequest } from "../providers/types.js";
+import type { FetchedPage, PageProvider, PageRequest, ProviderCall, SearchProvider, SearchRequest } from "../providers/types.js";
 import type { PaperProvider, PaperRequest } from "../providers/paper-types.js";
 import type { CryptoProvider } from "../providers/crypto-types.js";
 import type { ListingPage, ListingProvider, ListingRequest } from "../providers/listing-types.js";
@@ -15,18 +15,21 @@ import type { EngineLimits } from "./limits.js";
 import { isYoungEnough, type Cache } from "./cache.js";
 import { runChain, type ChainProvider, type ChainResult, type Judgement } from "./chain.js";
 import { EMPTY_SEARCH_TTL_SECONDS, emptyMovesOn, searchCost } from "./judgements.js";
-import { dedupe, mergeRanked, type MergedPage } from "./merge.js";
+import type { MergedPage } from "./merge.js";
 import { capableProviders } from "./search-routing.js";
+import { runSearchMode } from "./search-modes.js";
 import { capablePaperProviders, mergePapers, type MergedPaper } from "./papers.js";
 import { fanOut } from "./fanout.js";
 import { capablePageProviders, noCapableProvider, pageCacheKey, routeSite } from "./page-request.js";
 import { assessPage } from "./quality.js";
 import type { SpendMeter } from "./meter.js";
 import type { QuotaAlert } from "./quota.js";
-import { routeOrder, SiteRoutes, targetHostAttributes } from "./routes.js";
+import { PaidFailures, SiteRoutes, targetHostAttributes } from "./routes.js";
+import { isFree, noFreeProvider, runPageChain, type PagePolicy } from "./page-chain.js";
 import { PagePins, type Pinned } from "./pins.js";
 
 export { EngineLimitsSchema, type EngineLimits } from "./limits.js";
+export type { PagePolicy } from "./page-chain.js";
 
 const CACHE_VERSION = "v2";
 
@@ -56,6 +59,8 @@ export interface CallScope {
   /** Totals what the operation spends and enforces the caller's spending limit. */
   meter?: SpendMeter;
   onQuota?: (alert: QuotaAlert) => void; // a paid source refused a call for account reasons
+  /** The caller's client name: a write's cached answer is kept for it alone. */
+  client?: string;
 }
 
 /** Engine result. `provider` is for telemetry only; cost is totalled by the scope's meter. */
@@ -79,10 +84,12 @@ interface Cached<T> {
 export class Engine {
   private readonly routes: SiteRoutes;
   private readonly pins: PagePins;
+  private readonly paidFailures: PaidFailures;
 
   constructor(private readonly deps: EngineDeps) {
     this.routes = new SiteRoutes(deps.cache, deps.limits.siteRouteTtlSeconds);
     this.pins = new PagePins(deps.cache, deps.limits.pageTtlSeconds);
+    this.paidFailures = new PaidFailures(deps.cache, deps.limits.paidFailureTtlSeconds);
   }
 
   get providerIds() {
@@ -109,55 +116,50 @@ export class Engine {
     return this.deps.limits;
   }
 
-  private pageKey(req: PageRequest): Promise<string> {
-    return pageCacheKey(CACHE_VERSION, req);
+  private pageKey(req: PageRequest, scope: Pick<CallScope, "client">): Promise<string> {
+    return pageCacheKey(CACHE_VERSION, req, scope.client);
   }
 
   /** Keep this copy of a page so its later parts come from it; returns its version. */
-  async pinPage(req: PageRequest, served: Served<FetchedPage>): Promise<string> {
-    return this.pins.pin(await this.pageKey(req), served.value, served.provider);
+  async pinPage(req: PageRequest, served: Served<FetchedPage>, scope: Pick<CallScope, "client">): Promise<string> {
+    return this.pins.pin(await this.pageKey(req, scope), served.value, served.provider);
   }
 
   /** The pinned copy of a page with this version, if it is still kept. */
-  async pinnedPage(req: PageRequest, version: string): Promise<Pinned | undefined> {
-    return this.pins.recall(await this.pageKey(req), version);
+  async pinnedPage(req: PageRequest, version: string, scope: Pick<CallScope, "client">): Promise<Pinned | undefined> {
+    return this.pins.recall(await this.pageKey(req, scope), version);
   }
 
   /** `maxAgeSeconds` (every cached operation): oldest cached answer to serve; 0 skips the cache. */
-  async page(req: PageRequest, scope: CallScope, maxAgeSeconds: number): Promise<Served<FetchedPage>> {
+  async page(req: PageRequest, scope: CallScope, maxAgeSeconds: number, policy: PagePolicy = {}): Promise<Served<FetchedPage>> {
     const capable = capablePageProviders(this.deps.pageProviders, req);
     if (capable.length === 0) throw noCapableProvider(req);
-    const key = await this.pageKey(req);
-    const site = routeSite(req);
-    // A salvaged thin page may be a JS shell nobody could render: never cache it.
-    const ttl = (_page: FetchedPage, salvaged: boolean) => (salvaged ? undefined : this.deps.limits.pageTtlSeconds);
-    return this.cached(key, ttl, maxAgeSeconds, scope, async (deadlineAt) => {
-      const preferred = site ? await this.routes.recall(site) : undefined;
-      const providers = routeOrder(capable, preferred);
-      if (providers[0] !== capable[0]) {
-        scope.telemetry.log(LogLevel.Debug, "site route", { [Attr.Provider]: providers[0].id }, scope.parent);
-      }
-      const result = await runChain({
-        providers,
-        attempt: (p, signal, timeoutMs, parent) => p.fetchPage(req, this.call(signal, timeoutMs, deadlineAt, scope, parent)),
-        judge: assessPage,
-        // Which site each attempt was for, so hosts can report cost per domain.
-        attributes: targetHostAttributes(req.url),
-        describe: (page) => ({ [Attr.TargetStatus]: page.status, [Attr.ContentChars]: page.content.length }),
-        ...this.chainCommon(deadlineAt, scope),
-      });
-      if (site && !result.salvaged) await this.learnRoute(site, preferred, result.provider, capable[0].id, scope);
-      return result;
-    });
-  }
-
-  /** Remember which provider served a site, when that changes what the next call tries first (`first`: the chain's own first). */
-  private async learnRoute(site: string, preferred: string | undefined, served: string, first: string, scope: CallScope): Promise<void> {
-    const isDefault = served === first;
-    if (served === preferred || (preferred === undefined && isDefault)) return;
-    const write = this.routes.remember(site, served).catch(() => undefined);
-    if (scope.defer) scope.defer(write);
-    else await write;
+    if (policy.freeOnly && !capable.some(isFree)) throw noFreeProvider();
+    const key = await this.pageKey(req, scope);
+    const ttl = () => this.deps.limits.pageTtlSeconds;
+    return this.cached(key, ttl, maxAgeSeconds, scope, (deadlineAt) =>
+      runPageChain({
+        capable,
+        site: routeSite(req),
+        policy,
+        routes: this.routes,
+        failures: this.paidFailures,
+        scope,
+        run: (providers, onAttempt) =>
+          runChain({
+            providers,
+            attempt: (p, signal, timeoutMs, parent) => {
+              onAttempt(p);
+              return p.fetchPage(req, this.call(signal, timeoutMs, deadlineAt, scope, parent));
+            },
+            judge: assessPage,
+            // Which site each attempt was for, so hosts can report cost per domain.
+            attributes: targetHostAttributes(req.url),
+            describe: (page) => ({ [Attr.TargetStatus]: page.status, [Attr.ContentChars]: page.content.length }),
+            ...this.chainCommon(deadlineAt, scope),
+          }),
+      }),
+    );
   }
 
   /**
@@ -171,7 +173,7 @@ export class Engine {
     const key = `${CACHE_VERSION}:search:${await sha256Hex(JSON.stringify(identity))}`;
     const ttl = (hits: MergedPage[]) => (hits.length ? this.deps.limits.searchTtlSeconds : EMPTY_SEARCH_TTL_SECONDS);
     return this.cached(key, ttl, maxAgeSeconds, scope, (deadlineAt) =>
-      mode === SearchMode.Thorough ? this.searchAll(providers, req, deadlineAt, scope) : this.searchFirst(providers, req, deadlineAt, scope),
+      runSearchMode(mode, providers, req, (chosen) => this.searchChain(chosen, req, deadlineAt, scope), this.deps.limits.thoroughGraceMs),
     );
   }
 
@@ -184,16 +186,6 @@ export class Engine {
       cost: searchCost(req),
       ...this.chainCommon(deadlineAt, scope),
     });
-  }
-
-  private async searchFirst(providers: SearchProvider[], req: SearchRequest, deadlineAt: number, scope: CallScope): Promise<ChainResult<MergedPage[]>> {
-    const result = await this.searchChain(providers, req, deadlineAt, scope);
-    return { ...result, value: dedupe(result.value, req.limit) };
-  }
-
-  private async searchAll(providers: SearchProvider[], req: SearchRequest, deadlineAt: number, scope: CallScope): Promise<ChainResult<MergedPage[]>> {
-    const merge = (lists: FoundPage[][]) => mergeRanked(lists, req.limit);
-    return fanOut(providers, (p) => this.searchChain([p], req, deadlineAt, scope), merge, this.deps.limits.thoroughGraceMs, searchCost(req));
   }
 
   /** Paper search: same modes as web search, merged by DOI, arXiv id or title. */
@@ -263,7 +255,7 @@ export class Engine {
   /**
    * Serve from cache when possible; otherwise run the chain and cache the
    * result. The chain only returns usable or definitive results (blocked and
-   * challenge pages never reach the cache); salvaged thin pages are returned
+   * challenge pages never reach the cache); salvaged results are returned
    * but not cached. The write is deferred off the request path when possible.
    */
   async cached<T>(

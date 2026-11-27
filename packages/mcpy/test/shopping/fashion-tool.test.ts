@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { ContentKind, ErrorCode, PageFormat, ShoppingFashionInputSchema, ShoppingSearchInputSchema, type McpyOptions } from "mcpy";
+import { ContentKind, ErrorCode, HttpMethod, PageFormat, ShoppingFashionInputSchema, ShoppingSearchInputSchema, type McpyOptions } from "mcpy";
 import { fakePages, fixture, page, testMcpy } from "../helpers.js";
 
 const fx = (name: string) => fixture(`shopping/fashion/${name}`);
@@ -24,7 +24,7 @@ function stores(extra: (url: string) => string | undefined = () => undefined): M
       return page({ url: r.url, finalUrl: r.url, content: body, contentType: "text/html", kind: ContentKind.Html, format: PageFormat.Html });
   });
   // RealReal's search is a GraphQL POST with its version header.
-  return [{ ...pages, capabilities: { post: true, headers: true } }];
+  return [{ ...pages, capabilities: { methods: [HttpMethod.Post], headers: true } }];
 }
 
 describe("shopping_fashion input", () => {
