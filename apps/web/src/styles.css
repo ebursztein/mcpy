@@ -1,0 +1,27 @@
+@import "@fontsource-variable/inter";
+@import "./untitled/styles/globals.css";
+@source "./**/*.{ts,tsx}";
+
+:root {
+  --font-inter: "Inter Variable";
+  /* Charts: a hue per tool family, validated for colorblind readers in this order in both modes. */
+  --chart-fetch: #2a78d6;
+  --chart-search: #eb6834;
+  --chart-shopping: #1baf7a;
+  --chart-crypto: #eda100;
+  --chart-stocks: #e87ba4;
+  --chart-other: #8a8a85;
+}
+.dark-mode {
+  color-scheme: dark;
+  --chart-fetch: #3987e5;
+  --chart-search: #d95926;
+  --chart-shopping: #199e70;
+  --chart-crypto: #c98500;
+  --chart-stocks: #d55181;
+  --chart-other: #8a8a85;
+}
+body {
+  background-color: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+}

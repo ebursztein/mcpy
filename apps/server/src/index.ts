@@ -11,6 +11,7 @@ import { mcpRoute } from "./http/mcp.js";
 import { authorizationServer, protectedResource } from "./http/oauth.js";
 import { authenticated, configured, limited, preflight, traced, unhandled, withSdk } from "./http/pipeline.js";
 import { errorResponse, json, restRoutes } from "./rest.js";
+import { pageRoutes } from "./site/pages.js";
 import { siteRoutes } from "./site/index.js";
 import { SERVICE_VERSION } from "./telemetry.js";
 import type { Env } from "./env.js";
@@ -36,6 +37,7 @@ for (const path of ["/.well-known/oauth-protected-resource", `/.well-known/oauth
 for (const path of ["/.well-known/oauth-authorization-server", `/.well-known/oauth-authorization-server${AUTH_PATH}`]) app.get(path, configured, authorizationServer);
 
 app.route("/", siteRoutes);
+app.route("/", pageRoutes);
 
 app.notFound(() => errorResponse(new McpyError(ErrorCode.NotFound, "not found")));
 app.onError(unhandled);

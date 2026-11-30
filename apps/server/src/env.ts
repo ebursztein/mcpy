@@ -33,6 +33,8 @@ export interface Env {
   USAGE?: BudgetNamespaceLike;
   /** Signed-in people: accounts, sessions, keys (accounts/); without it there is no sign-in. */
   ACCOUNTS?: D1Database;
+  /** The website's built pages (apps/web); without it the server serves none. */
+  ASSETS?: { fetch(request: Request): Promise<Response> };
   /** Runs fetch scripts; without it, fetch rejects `script`. */
   LOADER?: WorkerLoaderLike;
   /** Browser Rendering: enables the cloudflare_browser page provider with no API token. */
