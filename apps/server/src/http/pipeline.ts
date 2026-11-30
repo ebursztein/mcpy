@@ -13,7 +13,10 @@ import { ErrorCode, LogLevel, McpyError, SpanName, SpanStatus, Transport } from 
 import { Attr, parseTraceparent } from "mcpy/telemetry";
 import type { Context, MiddlewareHandler } from "hono";
 import { capFor, dailySpendLimit } from "../budget.js";
-import { ANONYMOUS, clientNames, configuredClients, extractKey, findClient, withinRole, type Client } from "../clients.js";
+import { accountsFor } from "../accounts/accounts.js";
+import { resolvePerson } from "../accounts/resolve.js";
+import { personSpendLimit } from "../accounts/spending.js";
+import { ANONYMOUS, ClientRole, clientNames, configuredClients, extractKey, findClient, withinRole, type Client } from "../clients.js";
 import { ConfigError, loadEnv } from "../env.js";
 import { sdkFor } from "../mcpy.js";
 import { alertHooks, pagerFor } from "../pager.js";
@@ -24,6 +27,8 @@ import { writeRows, type UsageDeps } from "../usage/api.js";
 import { recordingApi } from "../usage/recorder.js";
 import { Path, workerCtx, type AppEnv } from "./context.js";
 import { mcpHandler } from "./mcp.js";
+import { signInChallenge } from "./oauth.js";
+import { usageCaps } from "./usage-caps.js";
 
 type Middleware = MiddlewareHandler<AppEnv>;
 
@@ -86,7 +91,14 @@ export const preflight: Middleware = async (c, next) => {
 async function clientOf(c: Context<AppEnv>): Promise<Client | undefined> {
   const config = c.get("config");
   if (config.ALLOW_ANONYMOUS) return withinRole(ANONYMOUS, config.ADMIN_TOOLS);
-  return findClient(configuredClients(config), extractKey(c.req.raw, new URL(c.req.url)));
+  const key = extractKey(c.req.raw, new URL(c.req.url));
+  // Configured keys first: they work whatever happens to the accounts database.
+  const configured = await findClient(configuredClients(config), key);
+  if (configured) return configured;
+  const accounts = accountsFor(c.env, config);
+  const found = accounts && (await resolvePerson(accounts, config, key, c.req.path === Path.Mcp));
+  if (found) workerCtx(c).waitUntil(found.after().catch((err: unknown) => c.get("base").log(LogLevel.Warn, "account bookkeeping failed", { [Attr.Reason]: String(err) }, c.get("span").context)));
+  return found?.client;
 }
 
 export const authenticated: Middleware = async (c, next) => {
@@ -97,7 +109,7 @@ export const authenticated: Middleware = async (c, next) => {
     if (c.env.AUTH_LIMITER && !(await c.env.AUTH_LIMITER.limit({ key: `auth:${ip}` })).success) {
       return errorResponse(new McpyError(ErrorCode.RateLimited, "too many failed authentications"), { "Retry-After": "60" });
     }
-    return errorResponse(new McpyError(ErrorCode.Unauthorized, "missing or invalid API key"), { "WWW-Authenticate": 'Bearer realm="mcpy"' });
+    return errorResponse(new McpyError(ErrorCode.Unauthorized, "missing or invalid API key"), { "WWW-Authenticate": signInChallenge(c) });
   }
   c.get("span").setAttributes({ [Attr.ClientName]: client.name });
   c.set("client", client);
@@ -115,6 +127,17 @@ export const limited: Middleware = async (c, next) => {
   await next();
 };
 
+/**
+ * A signed-in person's spending: their cap, and the ceiling all of them share (admins aside).
+ * Only the ceiling pages the owner: a person reaching their own small cap is no news.
+ */
+function personLimit(c: Context<AppEnv>, name: string, capUsd: number) {
+  const config = c.get("config");
+  const ceilingUsd = c.get("client").role === ClientRole.Admin ? undefined : config.SIGNED_IN_DAILY_BUDGET_USD;
+  const alerts = alertHooks(pagerFor(c.env, config), "signed-in people", ceilingUsd, config.CAP_WARNING_PERCENT, c.get("telemetry"));
+  return personSpendLimit(c.env.BUDGET, { name, capUsd, ...(ceilingUsd === undefined ? {} : { ceilingUsd }), ...(alerts.capWatch ? { ceilingWatch: alerts.capWatch } : {}) });
+}
+
 export const withSdk: Middleware = async (c, next) => {
   const { env } = c;
   const ctx = workerCtx(c);
@@ -123,7 +146,8 @@ export const withSdk: Middleware = async (c, next) => {
   const telemetry = c.get("telemetry");
   const span = c.get("span");
   const { mcpy, providers } = sdkFor(env, config, telemetry);
-  const cap = capFor(client.name, config.DAILY_BUDGET_USD, config.CLIENT_DAILY_BUDGETS_USD);
+  const { person } = client;
+  const cap = person ? person.capUsd : capFor(client.name, config.DAILY_BUDGET_USD, config.CLIENT_DAILY_BUDGETS_USD);
   if (cap !== undefined && !env.BUDGET) telemetry.log(LogLevel.Error, "spending cap set but no BUDGET binding: not enforced", {}, span.context);
   const alerts = alertHooks(pagerFor(env, config), client.name, cap, config.CAP_WARNING_PERCENT, telemetry);
   const context = {
@@ -132,7 +156,7 @@ export const withSdk: Middleware = async (c, next) => {
     transport: c.get("transport"),
     parent: span.context,
     defer: (work: Promise<unknown>) => ctx.waitUntil(work),
-    spendLimit: cap !== undefined && env.BUDGET ? dailySpendLimit(env.BUDGET, client.name, cap, undefined, alerts.capWatch) : undefined,
+    spendLimit: person ? personLimit(c, client.name, person.capUsd) : cap !== undefined && env.BUDGET ? dailySpendLimit(env.BUDGET, client.name, cap, undefined, alerts.capWatch) : undefined,
     onQuota: alerts.onQuota,
   };
   // Every call goes to the usage log after the response; a failed write is logged, never seen by the caller.
@@ -153,7 +177,7 @@ export const withSdk: Middleware = async (c, next) => {
         log: usageLog,
         budget: env.BUDGET,
         clients: clientNames(configuredClients(config)),
-        capFor: (name) => capFor(name, config.DAILY_BUDGET_USD, config.CLIENT_DAILY_BUDGETS_USD),
+        capFor: usageCaps(c),
         caps: { defaultCap: config.DAILY_BUDGET_USD, overrides: config.CLIENT_DAILY_BUDGETS_USD },
       }
     : undefined;

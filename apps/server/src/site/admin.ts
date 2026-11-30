@@ -1,0 +1,70 @@
+/** The owner's pages: people, what each may do, and the top-ups they ask for. */
+
+import { Hono } from "hono";
+import { ErrorCode, McpyError } from "mcpy";
+import { changePerson, listPeople, PersonChangeSchema, personByClient, type Person } from "../accounts/people.js";
+import { SIGNED_IN_BUDGET } from "../accounts/spending.js";
+import { decideTopUp, listTopUps, TopUpDecisionSchema } from "../accounts/topups.js";
+import { spentToday } from "../budget.js";
+import { ALL_TOOLS, ClientRole, clientNames, configuredClients } from "../clients.js";
+import type { AppEnv } from "../http/context.js";
+import { json } from "../rest.js";
+import { adminOnly, bodyOf } from "./context.js";
+
+const view = (person: Person, spentUsd: number) => ({
+  client: person.clientName,
+  name: person.name,
+  email: person.email,
+  ...(person.image ? { image: person.image } : {}),
+  accounts: person.accounts,
+  role: person.role,
+  admin_by_config: person.adminByConfig,
+  own_tools: person.ownTools ?? null,
+  own_cap_usd: person.ownCapUsd ?? null,
+  cap_usd: person.capUsd,
+  spent_usd: spentUsd,
+  blocked: person.blocked,
+  created_at: person.createdAt,
+  last_seen_at: person.lastSeenAt,
+});
+
+export const adminRoutes = new Hono<AppEnv>();
+adminRoutes.use("*", adminOnly);
+
+adminRoutes.get("/people", async (c) => {
+  const config = c.get("config");
+  const budget = c.env.BUDGET;
+  const spent = async (name: string) => (budget ? spentToday(budget, name) : 0);
+  const people = await listPeople(c.get("accounts").db, config);
+  return json({
+    people: await Promise.all(people.map(async (p) => view(p, await spent(p.clientName)))),
+    everyone: { spent_usd: await spent(SIGNED_IN_BUDGET), cap_usd: config.SIGNED_IN_DAILY_BUDGET_USD },
+    default_cap_usd: config.PERSON_DAILY_BUDGET_USD,
+    tools: { [ClientRole.User]: config.USER_TOOLS.length ? config.USER_TOOLS : ALL_TOOLS, [ClientRole.Admin]: config.ADMIN_TOOLS.length ? config.ADMIN_TOOLS : ALL_TOOLS },
+    // Clients with a key in the settings: their usage can be looked at too.
+    configured_clients: clientNames(configuredClients(config)),
+  });
+});
+
+adminRoutes.patch("/people/:client", async (c) => {
+  const config = c.get("config");
+  const { db } = c.get("accounts");
+  const client = c.req.param("client");
+  const change = await bodyOf(c, PersonChangeSchema);
+  const person = await personByClient(db, client, config);
+  if (!person) throw new McpyError(ErrorCode.NotFound, `no person named ${client}`);
+  // An admin who demotes or blocks themself may leave no one able to undo it.
+  if (person.userId === c.get("person").userId && (change.blocked || change.role === ClientRole.User)) throw new McpyError(ErrorCode.InvalidInput, "you cannot block or demote yourself");
+  if (person.adminByConfig && (change.blocked || change.role === ClientRole.User)) throw new McpyError(ErrorCode.InvalidInput, "ADMIN_ACCOUNTS makes them an admin: remove them there first");
+  const allowed = (change.role ?? person.role) === ClientRole.Admin ? config.ADMIN_TOOLS : config.USER_TOOLS;
+  const outside = change.tools?.filter((t) => allowed.length && !allowed.includes(t)) ?? [];
+  if (outside.length) throw new McpyError(ErrorCode.InvalidInput, `their role may not have: ${outside.join(", ")}`);
+  await changePerson(db, client, change);
+  return json({ ok: true });
+});
+
+adminRoutes.get("/topups", async (c) => json({ topups: await listTopUps(c.get("accounts").db) }));
+adminRoutes.post("/topups/:id", async (c) => {
+  await decideTopUp(c.get("accounts").db, c.req.param("id"), await bodyOf(c, TopUpDecisionSchema));
+  return json({ ok: true });
+});

@@ -8,7 +8,8 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { advertised, ErrorCode, invalidInput, McpyError } from "mcpy";
 import { z } from "zod";
 import { secondsUntilReset, spendingReport, spentToday, type BudgetNamespaceLike, type BudgetStub } from "../budget.js";
-import { ClientRole, mayUse, UsageTool, type Client } from "../clients.js";
+import { ClientRole, isPersonName, mayUse, UsageTool, type Client } from "../clients.js";
+import { AnalyticsSchema, type Analytics } from "./analytics.js";
 import { ALL_CLIENTS, LogPath, periodStart } from "./log.js";
 import { DashboardInputSchema, UsageInputSchema, UsageLogInputSchema, UsageLogResultSchema, UsageResultSchema, type CallRow, type UsageLogResult, type UsageResult } from "./schema.js";
 
@@ -26,7 +27,7 @@ export interface UsageDeps {
   budget?: BudgetNamespaceLike;
   /** Every configured client name (an admin may only ask about these). */
   clients: readonly string[];
-  capFor: (client: string) => number | undefined;
+  capFor: (client: string) => number | undefined | Promise<number | undefined>;
   now?: () => Date;
 }
 
@@ -43,10 +44,11 @@ export async function writeRows(ns: BudgetNamespaceLike, rows: CallRow[]): Promi
   if (rows.length) await ask(ns, LogPath.Add, { rows });
 }
 
-function whose(caller: Client, asked: string | undefined, deps: UsageDeps): string {
+/** Whose usage a caller may see: their own, or for an admin the client asked for. */
+export function whose(caller: Client, asked: string | undefined, deps: UsageDeps): string {
   if (asked === undefined || asked === caller.name) return caller.name;
   if (caller.role !== ClientRole.Admin) throw new McpyError(ErrorCode.Forbidden, "only admin clients can see another client's usage");
-  if (asked !== ALL_CLIENTS && !deps.clients.includes(asked)) throw new McpyError(ErrorCode.NotFound, `no client named ${asked}`);
+  if (asked !== ALL_CLIENTS && !isPersonName(asked) && !deps.clients.includes(asked)) throw new McpyError(ErrorCode.NotFound, `no client named ${asked}`);
   return asked;
 }
 
@@ -66,7 +68,7 @@ export async function usageSummary(caller: Client, raw: unknown, deps: UsageDeps
   let today: UsageResult["today"];
   if (client !== ALL_CLIENTS && deps.budget) {
     const spent = await spentToday(deps.budget, client, now);
-    const cap = deps.capFor(client);
+    const cap = await deps.capFor(client);
     today = { spent_usd: round(spent), ...(cap !== undefined ? { cap_usd: cap, remaining_usd: round(Math.max(0, cap - spent)) } : {}), resets_in_seconds: secondsUntilReset(now) };
   }
   return UsageResultSchema.parse({ client, since: new Date(periodStart(now.getTime(), input.days)).toISOString(), ...(today ? { today } : {}), ...summary });
@@ -77,6 +79,11 @@ export async function usageLogFor(caller: Client, raw: unknown, deps: UsageDeps)
   const client = whose(caller, input.client, deps);
   const found = (await ask(deps.log, LogPath.Log, { ...input, client, now: (deps.now?.() ?? new Date()).getTime(), admin: caller.role === ClientRole.Admin })) as object;
   return UsageLogResultSchema.parse({ client, ...found });
+}
+
+/** The website's analytics of one client; the caller has checked who may see it. */
+export async function analyticsOf(client: string, days: number, log: BudgetNamespaceLike, now = new Date()): Promise<Analytics> {
+  return AnalyticsSchema.parse(await ask(log, LogPath.Analytics, { days, client, now: now.getTime() }));
 }
 
 /** Admin only: every client's usage, the stacked breakdowns and today's spend against each cap. */

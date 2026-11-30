@@ -54,7 +54,7 @@ export const CallRowSchema = z.object({
 });
 export type CallRow = z.infer<typeof CallRowSchema>;
 
-const GroupSchema = z.object({
+export const GroupSchema = z.object({
   key: z.string(),
   calls: count,
   paid_calls: count,
@@ -63,6 +63,7 @@ const GroupSchema = z.object({
   cost_usd: usd,
   avg_ms: count,
 });
+export const TotalsSchema = GroupSchema.extend({ cache_hit_rate: z.number().min(0).max(1), max_ms: count });
 export type Group = z.infer<typeof GroupSchema>;
 
 export const UsageInputSchema = strictInput({
@@ -85,7 +86,7 @@ export const UsageResultSchema = z.object({
     })
     .optional()
     .describe("One client only"),
-  totals: GroupSchema.extend({ cache_hit_rate: z.number().min(0).max(1), max_ms: count }),
+  totals: TotalsSchema,
   by_day: z.array(GroupSchema).describe("key: the UTC day, newest first"),
   by_tool: z.array(GroupSchema),
   by_domain: z.array(GroupSchema).describe("Most expensive first, then busiest; top 50"),
@@ -107,6 +108,8 @@ export const UsageLogInputSchema = strictInput({
   paid_only: z.boolean().default(false),
   errors_only: z.boolean().default(false),
   cache_hits_only: z.boolean().default(false),
+  key_label: z.string().min(1).max(64).optional().describe("Calls of one key or connected app, by its label"),
+  before: count.optional().describe("Read on: the next_before of the last answer, with the same filters"),
   client: z.string().min(1).max(64).optional().describe("Admin only: one client, or * for every client"),
 });
 export type UsageLogInput = z.infer<typeof UsageLogInputSchema>;
@@ -115,5 +118,6 @@ export const UsageLogResultSchema = z.object({
   client: z.string(),
   calls: z.array(CallRowSchema).describe("Newest first"),
   more: z.boolean().describe("Older matching rows exist"),
+  next_before: count.optional().describe("Pass as before for the next older rows; absent when there are none"),
 });
 export type UsageLogResult = z.infer<typeof UsageLogResultSchema>;

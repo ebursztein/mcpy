@@ -35,20 +35,27 @@ export type UsageTool = z.infer<typeof UsageToolSchema>;
 /** Every tool a client can be given: the SDK's and the server's. */
 export const ClientToolSchema = z.union([ToolNameSchema, UsageToolSchema]);
 export type ClientTool = z.infer<typeof ClientToolSchema>;
+export const ALL_TOOLS: readonly ClientTool[] = ClientToolSchema.options.flatMap((o) => o.options);
 
 /** The tools each role may be given; a missing or empty list: every tool. */
 export type RoleTools = Partial<Record<ClientRole, readonly ClientTool[]>>;
 
 const NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+/** Signed-in people's names (accounts/people.ts), which no configured client may take. */
+const PERSON_NAME = /^u-[0-9a-z]{8}$/;
+export const isPersonName = (name: string): boolean => PERSON_NAME.test(name);
+
+export const LabelSchema = z.string().regex(NAME, "key labels are lowercase letters, digits, _ and -");
 
 export const ClientSchema = z.object({
-  name: z.string().regex(NAME, "client names are lowercase letters, digits, _ and -"),
-  label: z.string().regex(NAME, "key labels are lowercase letters, digits, _ and -").optional().describe("Which of the client's keys this is"),
+  name: z.string().regex(NAME, "client names are lowercase letters, digits, _ and -").refine((n) => !isPersonName(n), "names like u-1a2b3c4d belong to signed-in people"),
+  label: LabelSchema.optional().describe("Which of the client's keys this is"),
   key: z.string().min(24, "keys must be at least 24 characters"),
   role: ClientRoleSchema.default(ClientRole.User),
   tools: z.array(ClientToolSchema).min(1).optional().describe("Undefined: every tool"),
 });
-export type Client = z.infer<typeof ClientSchema>;
+/** A configured client, or a signed-in person's (then `person` is set and `key` is empty). */
+export type Client = z.infer<typeof ClientSchema> & { person?: { userId: string; capUsd: number } };
 
 /** The identity used when ALLOW_ANONYMOUS is on (local development). */
 export const ANONYMOUS: Client = { name: "anonymous", key: "", role: ClientRole.Admin };
@@ -151,14 +158,13 @@ function splitEntry(entry: string): { name: string; label?: string; key: string;
 
 const isTool = (name: string): boolean => ClientToolSchema.safeParse(name).success;
 const isToolList = (segment: string): boolean => segment !== "" && segment.split("+").every(isTool);
-const TOOL_NAMES: readonly string[] = ClientToolSchema.options.flatMap((o) => o.options);
 
 /** A `+` list of words, or one word a typo or two from a tool's name (case aside). */
 function looksLikeTools(segment: string): boolean {
   if (!/^[a-z_+]+$/i.test(segment)) return false;
   if (segment.includes("+")) return true;
   const word = segment.toLowerCase();
-  return TOOL_NAMES.some((t) => editDistance(word, t) <= 2);
+  return ALL_TOOLS.some((t) => editDistance(word, t) <= 2);
 }
 
 function editDistance(a: string, b: string): number {

@@ -7,6 +7,8 @@
 import type { Context } from "hono";
 import type { Mcpy, McpyApi, Transport } from "mcpy";
 import type { Telemetry } from "mcpy/telemetry";
+import type { Accounts } from "../accounts/accounts.js";
+import type { Person } from "../accounts/people.js";
 import type { Client } from "../clients.js";
 import type { Env, ServerEnv } from "../env.js";
 import type { ProviderSetup } from "../providers.js";
@@ -34,6 +36,9 @@ export interface AppVariables {
   cap?: number;
   /** Undefined without the USAGE binding. */
   usage?: UsageDeps;
+  /** The website's routes only (site/context.ts): the accounts, and who is signed in. */
+  accounts: Accounts;
+  person: Person;
 }
 
 export type AppEnv = { Bindings: Env; Variables: AppVariables };

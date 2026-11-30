@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { analytics } from "./analytics.js";
 import { stacks } from "./stacks.js";
 import { CallRowSchema, RETENTION_DAYS, UsageLogInputSchema, UsageInputSchema, type CallRow, type Group, type UsageLogInput } from "./schema.js";
 
@@ -68,7 +69,7 @@ export function insertRows(sql: SqlLike, rows: readonly CallRow[], now = Date.no
 /** UTC midnight `days - 1` days before `now`. */
 export const periodStart = (now: number, days: number) => Math.floor(now / DAY_MS) * DAY_MS - (days - 1) * DAY_MS;
 
-function scope(client: string, since: number): { where: string; bindings: unknown[] } {
+export function scope(client: string, since: number): { where: string; bindings: unknown[] } {
   return client === ALL_CLIENTS ? { where: "time >= ?", bindings: [since] } : { where: "client = ? AND time >= ?", bindings: [client, since] };
 }
 
@@ -90,7 +91,7 @@ const toGroup = (r: Record<string, unknown>): Group => ({
   avg_ms: Number(r["avg_ms"] ?? 0),
 });
 
-function groupBy(sql: SqlLike, by: string, client: string, since: number, order = "cost_usd DESC, calls DESC", limit = 50): Group[] {
+export function groupBy(sql: SqlLike, by: string, client: string, since: number, order = "cost_usd DESC, calls DESC", limit = 50): Group[] {
   const s = scope(client, since);
   return sql
     .exec(`SELECT ${by} AS key, ${GROUP_COLUMNS} FROM ${FROM} WHERE ${s.where} AND ${by} IS NOT NULL GROUP BY key ORDER BY ${order} LIMIT ${limit}`, ...s.bindings)
@@ -119,7 +120,7 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
 
 /** The newest rows matching the filters. */
-export function readLog(sql: SqlLike, client: string, input: UsageLogInput, now = Date.now(), admin = false): { calls: CallRow[]; more: boolean } {
+export function readLog(sql: SqlLike, client: string, input: UsageLogInput, now = Date.now(), admin = false): { calls: CallRow[]; more: boolean; next_before?: number } {
   const s = scope(client, periodStart(now, input.days));
   const where = [s.where];
   const bindings = [...s.bindings];
@@ -135,8 +136,12 @@ export function readLog(sql: SqlLike, client: string, input: UsageLogInput, now 
   if (input.paid_only) where.push("cost_usd > 0");
   if (input.errors_only) where.push("status IN ('error', 'failed')");
   if (input.cache_hits_only) where.push("cache_hit = 1");
+  if (input.key_label) add("key_label = ?", input.key_label);
+  if (input.before !== undefined) add("calls.id < ?", input.before);
   const rows = sql.exec(`SELECT calls.*, backends.name AS backend FROM ${FROM} WHERE ${where.join(" AND ")} ORDER BY calls.id DESC LIMIT ?`, ...bindings, input.limit + 1).toArray();
-  return { calls: rows.slice(0, input.limit).map((r) => fromSql(r, admin)), more: rows.length > input.limit };
+  const more = rows.length > input.limit;
+  const page = rows.slice(0, input.limit);
+  return { calls: page.map((r) => fromSql(r, admin)), more, ...(more ? { next_before: Number(page.at(-1)!["id"]) } : {}) };
 }
 
 function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
@@ -167,7 +172,7 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
   });
 }
 
-export const LogPath = { Add: "/add", Summary: "/summary", Log: "/log", Stacks: "/stacks" } as const;
+export const LogPath = { Add: "/add", Summary: "/summary", Log: "/log", Stacks: "/stacks", Analytics: "/analytics" } as const;
 const AddSchema = z.object({ rows: z.array(CallRowSchema).min(1).max(100) });
 const SummarySchema = UsageInputSchema.extend({ client: z.string().min(1).max(64), now: z.number(), admin: z.boolean().default(false) });
 const LogSchema = UsageLogInputSchema.extend({ client: z.string().min(1).max(64), now: z.number(), admin: z.boolean().default(false) });
@@ -195,6 +200,10 @@ export class UsageLog {
     if (path === LogPath.Stacks) {
       const q = SummarySchema.safeParse(body);
       return q.success ? Response.json(stacks(sql, periodStart(q.data.now, q.data.days))) : new Response("bad query", { status: 400 });
+    }
+    if (path === LogPath.Analytics) {
+      const q = SummarySchema.safeParse(body);
+      return q.success ? Response.json(analytics(sql, q.data.client, q.data.days, q.data.now)) : new Response("bad query", { status: 400 });
     }
     if (path === LogPath.Log) {
       const q = LogSchema.safeParse(body);

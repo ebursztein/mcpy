@@ -5,10 +5,13 @@
 
 import { Hono } from "hono";
 import { ErrorCode, McpyError } from "mcpy";
+import { AUTH_PATH } from "./accounts/config.js";
 import { Path, type AppEnv } from "./http/context.js";
 import { mcpRoute } from "./http/mcp.js";
+import { authorizationServer, protectedResource } from "./http/oauth.js";
 import { authenticated, configured, limited, preflight, traced, unhandled, withSdk } from "./http/pipeline.js";
 import { errorResponse, json, restRoutes } from "./rest.js";
+import { siteRoutes } from "./site/index.js";
 import { SERVICE_VERSION } from "./telemetry.js";
 import type { Env } from "./env.js";
 
@@ -27,6 +30,12 @@ app.all(Path.Mcp, mcpRoute);
 
 app.use(Path.Api, configured, traced, authenticated, limited, withSdk);
 app.route("/", restRoutes);
+
+// Where an MCP client finds the sign-in, at the paths RFC 9728 and RFC 8414 give a resource at /mcp and an issuer at /api/auth.
+for (const path of ["/.well-known/oauth-protected-resource", `/.well-known/oauth-protected-resource${Path.Mcp}`]) app.get(path, configured, protectedResource);
+for (const path of ["/.well-known/oauth-authorization-server", `/.well-known/oauth-authorization-server${AUTH_PATH}`]) app.get(path, configured, authorizationServer);
+
+app.route("/", siteRoutes);
 
 app.notFound(() => errorResponse(new McpyError(ErrorCode.NotFound, "not found")));
 app.onError(unhandled);
