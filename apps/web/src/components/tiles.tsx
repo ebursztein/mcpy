@@ -5,7 +5,7 @@ import type { Analytics, Me } from "../lib/api";
 import { count, inTime, percent, usd } from "../lib/format";
 
 const Tile = ({ label, value, note, children }: { label: string; value: string; note?: string; children?: ReactNode }) => (
-  <div className="rounded-xl bg-primary p-5 shadow-xs ring-1 ring-secondary">
+  <div className="rounded-xl bg-primary p-4 sm:p-5 shadow-xs ring-1 ring-secondary">
     <p className="text-sm font-medium text-tertiary">{label}</p>
     <p className="mt-1 text-display-xs font-semibold text-primary">{value}</p>
     {children}
@@ -30,7 +30,7 @@ export function budgetNote(budget: Me["budget"]): string {
 
 export function Tiles({ totals, budget }: { totals: Analytics["totals"]; budget?: Me["budget"] }) {
   return (
-    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
       {budget ? (
         <Tile label="Spent today" value={`${usd(budget.spent_usd)} of ${usd(budget.cap_usd)}`} note={budgetNote(budget)}>
           <BudgetMeter budget={budget} />

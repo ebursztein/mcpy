@@ -26,7 +26,7 @@ export function Shell({ me, path, children }: { me: Me; path: string; children: 
       <header className="sticky top-0 z-20 border-b border-secondary bg-primary">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-8 gap-y-2 px-4 py-3 sm:px-6">
           <Brand />
-          <nav aria-label="Pages" className="order-last flex w-full gap-1 overflow-x-auto sm:order-none sm:w-auto">
+          <nav aria-label="Pages" className="order-last flex w-full scrollbar-hide gap-1 overflow-x-auto sm:order-none sm:w-auto">
             {PAGES.filter((p) => !p.admin || me.role === "admin").map(({ path: to, label, icon: Icon }) => (
               <a
                 key={to}
@@ -37,9 +37,9 @@ export function Shell({ me, path, children }: { me: Me; path: string; children: 
                   e.preventDefault();
                   go(to);
                 }}
-                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold whitespace-nowrap text-secondary outline-brand hover:bg-primary_hover focus-visible:outline-2 aria-[current=page]:bg-active aria-[current=page]:text-brand-secondary"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-secondary outline-brand sm:px-3 hover:bg-primary_hover focus-visible:outline-2 aria-[current=page]:bg-active aria-[current=page]:text-brand-secondary"
               >
-                <Icon className="size-4.5" />
+                <Icon className="hidden size-4.5 sm:block" />
                 {label}
               </a>
             ))}

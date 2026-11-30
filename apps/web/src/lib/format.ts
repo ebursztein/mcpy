@@ -1,4 +1,6 @@
 export const usd = (n: number) => (n !== 0 && Math.abs(n) < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
+/** Dollars on an axis: as many decimals as small steps need, and at least the cents. */
+export const usdAxis = (n: number) => `$${n.toFixed(4).replace(/0{1,2}$/, "")}`;
 export const count = (n: number) => n.toLocaleString("en-US");
 export const percent = (n: number) => `${Math.round(n * 100)}%`;
 export const duration = (ms: number) => (ms < 1_000 ? `${ms} ms` : `${(ms / 1_000).toFixed(1)} s`);

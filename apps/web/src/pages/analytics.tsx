@@ -9,7 +9,7 @@ import { LogTable } from "../components/log-table";
 import { Failed, Loading } from "../components/states";
 import { Tiles } from "../components/tiles";
 import { api, type Me } from "../lib/api";
-import { count, toolLabel, usd } from "../lib/format";
+import { count, toolLabel, usd, usdAxis } from "../lib/format";
 import { byFamily, byTool, groupTable, stack, timeline, timeTable } from "../lib/series";
 import { useTheme } from "../lib/theme";
 import { familyColor } from "../lib/tools";
@@ -93,7 +93,7 @@ export default function AnalyticsPage({ me }: { me: Me }) {
           </ChartCard>
           <div className="grid gap-5 lg:grid-cols-3">
             <ChartCard className="lg:col-span-2 lg:row-span-2" title="Top sites" hint="Calls per site" empty={!a.top_sites.length} table={groupTable("Site", a.top_sites)}>
-              <Bars categories={a.top_sites.map((s) => s.key)} values={a.top_sites.map((s) => s.calls)} name="Calls" color={shaped.blue} format={count} height={560} />
+              <Bars categories={a.top_sites.map((s) => s.key)} values={a.top_sites.map((s) => s.calls)} name="Calls" color={shaped.blue} format={count} height={600} />
             </ChartCard>
             <ChartCard title="Type of tools" hint="Share of calls" empty={!shaped.types.length} table={groupTable("Tool", a.by_tool, toolLabel)}>
               <Donut slices={shaped.types} format={count} total="calls" />
@@ -104,7 +104,7 @@ export default function AnalyticsPage({ me }: { me: Me }) {
           </div>
           <div className="grid gap-5 lg:grid-cols-3">
             <ChartCard className="lg:col-span-2" title="Cost over time" hint="Estimated, per tool" empty={!shaped.calls.length} table={shaped.time}>
-              {shaped.cost.length ? <StackedBars categories={shaped.bars} labels={shaped.labels} series={shaped.cost} format={usd} /> : <p className="py-16 text-center text-sm text-tertiary">Everything was free.</p>}
+              {shaped.cost.length ? <StackedBars categories={shaped.bars} labels={shaped.labels} series={shaped.cost} format={usd} axis={usdAxis} /> : <p className="py-16 text-center text-sm text-tertiary">Everything was free.</p>}
             </ChartCard>
             <ChartCard title="Cost per tool" empty={!shaped.calls.length} table={groupTable("Tool", a.by_tool, toolLabel)}>
               {shaped.spend.length ? <Donut slices={shaped.spend} format={usd} total="spent" height={300} /> : <p className="py-16 text-center text-sm text-tertiary">Everything was free.</p>}

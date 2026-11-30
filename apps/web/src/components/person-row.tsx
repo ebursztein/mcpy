@@ -31,7 +31,8 @@ export function PersonRow({ person, isMe, tools, defaultCap }: { person: AdminPe
           <Button size="sm" color="secondary" aria-expanded={open} onPress={() => setOpen(!open)}>{open ? "Close" : "Change"}</Button>
         </div>
       </div>
-      {open && <Editor person={person} isMe={isMe} tools={tools} defaultCap={defaultCap} />}
+      {/* Rebuilt when what it edits changes elsewhere (an approved request): a save must not put the old value back. */}
+      {open && <Editor key={JSON.stringify([person.role, person.own_cap_usd, person.own_tools])} person={person} isMe={isMe} tools={tools} defaultCap={defaultCap} />}
     </li>
   );
 }

@@ -61,7 +61,7 @@ export function LogTable({ days, client, keys }: { days: number; client?: string
   return (
     <Panel
       title="Call log"
-      hint="Newest first, kept 30 days"
+      hint="Newest first, in your time zone, kept 30 days"
       actions={
         <div className="flex flex-wrap items-center gap-3">
           <NativeSelect size="sm" className="w-40" aria-label="Tool" value={tool} onChange={(e) => setTool(e.target.value)} options={[{ label: "All tools", value: "" }, ...OPERATIONS.map((o) => ({ label: toolLabel(o), value: o }))]} />

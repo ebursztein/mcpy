@@ -24,6 +24,7 @@ export default defineConfig({
           include: [
             "packages/mcpy/test/{unit,contract,regression,structure,perf,shopping}/**/*.test.ts",
             "apps/server/test/unit/**/*.test.ts",
+            "apps/web/test/**/*.test.ts",
           ],
         },
       },

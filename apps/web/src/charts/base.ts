@@ -18,6 +18,7 @@ export function baseOptions(theme: "light" | "dark"): ApexOptions {
     theme: { mode: theme },
     grid: { borderColor: c.grid, strokeDashArray: 4, xaxis: { lines: { show: false } }, padding: { left: 8, right: 8 } },
     dataLabels: { enabled: false },
+    fill: { opacity: 1 },
     legend: { position: "top", horizontalAlign: "left", fontSize: "13px", labels: { colors: c.text }, markers: { size: 5 }, itemMargin: { horizontal: 8, vertical: 2 } },
     tooltip: { theme, style: { fontSize: "13px" } },
     xaxis: { axisBorder: { show: false }, axisTicks: { show: false }, tooltip: { enabled: false }, labels: { style: { fontSize: "12px" } } },
