@@ -35,6 +35,20 @@ import {
   type CryptoMarketInput,
   type CryptoMarketResult,
 } from "./schemas-crypto.js";
+import {
+  StockFundamentalsInputSchema,
+  StockFundamentalsResultSchema,
+  StockHistoryInputSchema,
+  StockHistoryResultSchema,
+  StockQuoteInputSchema,
+  StockQuoteResultSchema,
+  type StockFundamentalsInput,
+  type StockFundamentalsResult,
+  type StockHistoryInput,
+  type StockHistoryResult,
+  type StockQuoteInput,
+  type StockQuoteResult,
+} from "./schemas-stocks.js";
 import { ShoppingSearchInputSchema, ShoppingSearchResultSchema, type ShoppingSearchInput, type ShoppingSearchResult } from "./services/shopping/schema.js";
 import { ShoppingItemInputSchema, ShoppingItemResultSchema, type ShoppingItemInput, type ShoppingItemResult } from "./services/shopping/item-schema.js";
 import { ShoppingFashionInputSchema, type ShoppingFashionInput } from "./services/shopping/fashion.js";
@@ -107,6 +121,18 @@ export class McpyClient implements McpyApi {
 
   cryptoCoin(input: CryptoCoinInput): Promise<CryptoCoinResult> {
     return this.post(RestRoute.CryptoCoin, CryptoCoinInputSchema, CryptoCoinResultSchema, input);
+  }
+
+  stockQuote(input: StockQuoteInput): Promise<StockQuoteResult> {
+    return this.post(RestRoute.StockQuote, StockQuoteInputSchema, StockQuoteResultSchema, input);
+  }
+
+  stockHistory(input: StockHistoryInput): Promise<StockHistoryResult> {
+    return this.post(RestRoute.StockHistory, StockHistoryInputSchema, StockHistoryResultSchema, input);
+  }
+
+  stockFundamentals(input: StockFundamentalsInput): Promise<StockFundamentalsResult> {
+    return this.post(RestRoute.StockFundamentals, StockFundamentalsInputSchema, StockFundamentalsResultSchema, input);
   }
 
   private async post<I extends z.ZodType, O extends z.ZodType>(route: RestRoute, inSchema: I, outSchema: O, input: unknown): Promise<z.infer<O>> {

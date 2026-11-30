@@ -146,6 +146,7 @@ export const withSdk: Middleware = async (c, next) => {
       : mcpy.with(context),
   );
   c.set("providers", providers);
+  c.set("inspectCache", (key) => mcpy.inspectCache(key));
   c.set("cap", cap);
   const usage: UsageDeps | undefined = usageLog
     ? {

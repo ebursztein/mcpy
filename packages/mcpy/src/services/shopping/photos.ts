@@ -4,17 +4,21 @@
  * pages. A photo that fails is reported, never fails the item.
  */
 
+import { hashedId } from "../../cache/shared.js";
+import { cacheSpace, CacheName } from "../../cache/spaces.js";
 import { ErrorCode } from "../../enums.js";
 import { ProviderFailure, toMcpyError } from "../../errors.js";
 import type { CallScope, Engine } from "../../engine/engine.js";
-import { assertPublicHttpUrl, sha256Hex } from "../../http/url.js";
-import { MAX_PHOTO_BYTES, PhotoMime, PhotoMimeSchema, type Photo } from "./item-schema.js";
+import { assertPublicHttpUrl } from "../../http/url.js";
+import { MAX_PHOTO_BYTES, PhotoMime, PhotoMimeSchema, PhotoSchema, type Photo } from "./item-schema.js";
 import { photoSize } from "./photo-size.js";
 
 const PHOTO_TIMEOUT_MS = 10_000;
 const PHOTO_TTL_SECONDS = 86_400;
 /** Only what an MCP image block can carry: an image CDN that negotiates must not answer AVIF. */
 const ACCEPT = PhotoMimeSchema.options.join(",");
+
+const PhotoSpace = cacheSpace(CacheName.Photo, PhotoSchema);
 
 export interface PhotoFailure {
   url: string;
@@ -29,9 +33,8 @@ function base64(bytes: Uint8Array): string {
 
 async function photo(engine: Engine, url: string, scope: CallScope, maxAgeSeconds: number): Promise<Photo> {
   assertPublicHttpUrl(url);
-  // v2: v1 entries may hold types MCP clients do not show (AVIF).
-  const key = `photo:v2:${await sha256Hex(url)}`;
-  const served = await engine.cached<Photo>(key, () => PHOTO_TTL_SECONDS, maxAgeSeconds, scope, async (deadlineAt) => {
+  const id = await hashedId(url);
+  const served = await engine.cached(PhotoSpace, id, () => PHOTO_TTL_SECONDS, maxAgeSeconds, scope, async (deadlineAt) => {
     const res = await engine.http.bytes(
       { url, headers: { Accept: ACCEPT }, acceptContentType: (t) => /^image\//i.test(t) },
       { signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS), deadlineAt: Math.min(deadlineAt, Date.now() + PHOTO_TIMEOUT_MS), maxBytes: MAX_PHOTO_BYTES, telemetry: scope.telemetry, parent: scope.parent },

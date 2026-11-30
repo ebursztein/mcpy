@@ -13,22 +13,31 @@ import { shoppingSearchOp } from "./services/shopping/service.js";
 import { ShoppingSearchInputSchema, type ShoppingSearchInput, type ShoppingSearchResult } from "./services/shopping/schema.js";
 import { shoppingSimilarOp, ShoppingSimilarInputSchema, type ShoppingSimilarInput, type ShoppingSimilarResult } from "./services/shopping/similar.js";
 import { PaperSearchInputSchema, type PaperSearchInput, type PaperSearchResult } from "./schemas-papers.js";
-import type { PaperProvider } from "./providers/paper-types.js";
-import type { ListingProvider } from "./providers/listing-types.js";
-import type { CryptoProvider } from "./providers/crypto-types.js";
 import { CryptoCoinInputSchema, CryptoMarketInputSchema, type CryptoCoinInput, type CryptoCoinResult, type CryptoMarketInput, type CryptoMarketResult } from "./schemas-crypto.js";
 import { cryptoCoinOp } from "./services/crypto/coin.js";
 import { cryptoMarketOp } from "./services/crypto/market.js";
-import { BreakerPolicySchema, CircuitBreaker } from "./engine/breaker.js";
-import { MemoryCache, type Cache } from "./engine/cache.js";
-import { Engine, EngineLimitsSchema, type CallScope, type Served } from "./engine/engine.js";
-import { roundUsd, SpendMeter, type SpendLimit } from "./engine/meter.js";
+import {
+  StockFundamentalsInputSchema,
+  StockHistoryInputSchema,
+  StockQuoteInputSchema,
+  type StockFundamentalsInput,
+  type StockFundamentalsResult,
+  type StockHistoryInput,
+  type StockHistoryResult,
+  type StockQuoteInput,
+  type StockQuoteResult,
+} from "./schemas-stocks.js";
+import { stockFundamentalsOp } from "./services/stocks/fundamentals.js";
+import { stockHistoryOp } from "./services/stocks/history.js";
+import { stockQuoteOp } from "./services/stocks/quote.js";
+import type { CacheInspection } from "./cache/inspect.js";
+import { CacheReads } from "./cache/shared.js";
+import { targetAttributes, withCost } from "./api/call-meta.js";
+import type { Admit, CallScope, Engine, Served } from "./engine/engine.js";
+import { SpendMeter, type SpendLimit } from "./engine/meter.js";
 import type { QuotaAlert, QuotaAlertSink } from "./engine/quota.js";
-import { ErrorCode, LogLevel, Operation, SpanName, SpanStatus, Transport, UserAgentProfile, UserAgentProfileSchema } from "./enums.js";
+import { ErrorCode, LogLevel, Operation, SpanName, SpanStatus, Transport, UserAgentProfile } from "./enums.js";
 import { McpyError, toMcpyError } from "./errors.js";
-import { HttpClient } from "./http/client.js";
-import { RetryPolicySchema } from "./http/retry.js";
-import type { PageProvider, SearchProvider } from "./providers/types.js";
 import {
   FetchInputSchema,
   GrepInputSchema,
@@ -45,42 +54,6 @@ import { Attr } from "./telemetry/attributes.js";
 import { Telemetry } from "./telemetry/telemetry.js";
 import type { SpanContext } from "./telemetry/types.js";
 
-/** Tunables, validated with zod; every field has a default. */
-export const McpyConfigSchema = z.object({
-  limits: EngineLimitsSchema.default(EngineLimitsSchema.parse({})),
-  retry: RetryPolicySchema.default(RetryPolicySchema.parse({})),
-  breaker: BreakerPolicySchema.default(BreakerPolicySchema.parse({})),
-  userAgent: z
-    .object({
-      default: UserAgentProfileSchema.default(UserAgentProfile.Default),
-      /** Replaces the `mcpy` profile string, e.g. to add your contact URL. */
-      custom: z.string().min(1).max(512).optional(),
-    })
-    .default({ default: UserAgentProfile.Default }),
-});
-export type McpyConfig = z.input<typeof McpyConfigSchema>;
-
-export interface McpyOptions extends McpyConfig {
-  /** Page sources, tried in order. */
-  pages?: PageProvider[];
-  /** Search sources, tried in order. */
-  search?: SearchProvider[];
-  /** Paper indexes, tried in order. */
-  papers?: PaperProvider[];
-  /** Marketplace listing APIs, the last resort for shopping sites whose pages no page source could fetch. */
-  listings?: ListingProvider[];
-  /** Crypto market and network sources, merged field by field in this order. */
-  crypto?: CryptoProvider[];
-  /** Defaults to an in-memory cache. */
-  cache?: Cache;
-  /** Defaults to no telemetry. */
-  telemetry?: Telemetry;
-  /** Defaults to the global fetch. */
-  fetch?: typeof fetch;
-  /** Runs fetch scripts; without one, fetch rejects `script`. */
-  scripts?: ScriptRunner;
-}
-
 /** Who is calling and how; lands on every span and log record. */
 export interface CallContext {
   client?: string;
@@ -95,6 +68,8 @@ export interface CallContext {
   onQuota?: QuotaAlertSink;
   /** Told which provider served a successful call (and each part of it), for the host's own records; callers never see it. */
   onServed?: (served: { provider: string; parts?: Record<string, string> }) => void;
+  /** Paces the calls to sites (a batch's): a request the cache cannot answer waits for it. */
+  admit?: Admit;
 }
 
 /** The SDK. Implements the same McpyApi as the REST client. */
@@ -126,7 +101,7 @@ export class Mcpy implements McpyApi {
 
   /** Each request is a fetch of its own: its own cache, spending, span and log line. */
   fetchBatch(input: FetchBatchInput): Promise<FetchBatchResult> {
-    return runFetchBatch((request) => this.fetch(request), input);
+    return runFetchBatch((request, admit) => this.with({ admit }).fetch(request), input);
   }
 
   grep(input: GrepInput): Promise<GrepResult> {
@@ -169,6 +144,26 @@ export class Mcpy implements McpyApi {
     return this.run(Operation.CryptoCoin, CryptoCoinInputSchema, input, (i, scope) => cryptoCoinOp(this.engine, i, scope));
   }
 
+  stockQuote(input: StockQuoteInput): Promise<StockQuoteResult> {
+    return this.run(Operation.StockQuote, StockQuoteInputSchema, input, (i, scope) => stockQuoteOp(this.engine, i, scope));
+  }
+
+  stockHistory(input: StockHistoryInput): Promise<StockHistoryResult> {
+    return this.run(Operation.StockHistory, StockHistoryInputSchema, input, (i, scope) => stockHistoryOp(this.engine, i, scope));
+  }
+
+  stockFundamentals(input: StockFundamentalsInput): Promise<StockFundamentalsResult> {
+    return this.run(Operation.StockFundamentals, StockFundamentalsInputSchema, input, (i, scope) => stockFundamentalsOp(this.engine, i, scope));
+  }
+
+  /**
+   * Operators only: one cache entry by its full key (a log's `mcpy.cache.key`),
+   * naming the provider that produced it. Not part of McpyApi, never a tool.
+   */
+  inspectCache(key: string): Promise<CacheInspection> {
+    return this.engine.cache.inspect(key);
+  }
+
   /** Validation, span, structured log line and error mapping for every operation. */
   private async run<S extends z.ZodType, R>(
     operation: Operation,
@@ -183,6 +178,7 @@ export class Mcpy implements McpyApi {
       ...(this.context.requestId ? { [Attr.RequestId]: this.context.requestId } : {}),
     });
     const span = telemetry.startSpan(SpanName.Operation, {}, this.context.parent);
+    const reads = new CacheReads();
     const meter = new SpendMeter(this.context.spendLimit, (err) =>
       telemetry.log(LogLevel.Error, "spending limit unavailable, allowing paid sources", { [Attr.Reason]: err instanceof Error ? err.message : String(err) }, span.context),
     );
@@ -197,9 +193,13 @@ export class Mcpy implements McpyApi {
         defer: this.context.defer,
         meter,
         onQuota: this.quotaReporter(telemetry, span.context),
+        reads,
         ...(this.context.client ? { client: this.context.client } : {}),
+        ...(this.context.admit ? { admit: this.context.admit } : {}),
+        ...(this.context.requestId ? { group: this.context.requestId } : {}),
       });
       const facts = {
+        ...reads.attributes(),
         [Attr.Cache]: served.cache,
         [Attr.Attempts]: served.attempts,
         [Attr.Provider]: served.provider,
@@ -218,11 +218,10 @@ export class Mcpy implements McpyApi {
       // Telemetry keeps the original detail; callers get the sanitized error.
       const detail = err instanceof Error ? err.message : String(err);
       span.recordError(err);
-      span.setAttributes({ [Attr.ErrorType]: error.code });
+      // Failed operations still cost what their attempts cost. Set before end(): a span ignores writes after it.
+      span.setAttributes({ [Attr.ErrorType]: error.code, [Attr.CostUsd]: meter.spentUsd, ...reads.attributes() });
       span.end(SpanStatus.Error, detail);
       const level = error.httpStatus >= 500 ? LogLevel.Error : LogLevel.Warn;
-      // Failed operations still cost what their attempts cost.
-      span.setAttributes({ [Attr.CostUsd]: meter.spentUsd });
       telemetry.log(level, `${operation} failed`, { [Attr.ErrorType]: error.code, [Attr.CostUsd]: meter.spentUsd, [Attr.Reason]: detail.slice(0, 500) }, span.context);
       throw error;
     } finally {
@@ -254,43 +253,4 @@ export class Mcpy implements McpyApi {
     if (this.context.defer) this.context.defer(write);
     else await write;
   }
-}
-
-/** Every result's meta states what the call cost the caller, failed attempts included. */
-function withCost(result: unknown, usd: number): void {
-  const meta = (result as { meta?: Record<string, unknown> } | null)?.meta;
-  if (meta && typeof meta === "object") meta["cost_usd"] = roundUsd(usd);
-}
-
-/** Host and user-agent profile of a validated input, for spans and metrics. */
-function targetAttributes(input: unknown): Record<string, string> {
-  const { url, user_agent } = input as { url?: string; user_agent?: string };
-  const out: Record<string, string> = {};
-  if (url) {
-    try {
-      out[Attr.TargetHost] = new URL(url).host;
-    } catch {
-      // invalid URLs are rejected later with invalid_target
-    }
-  }
-  if (user_agent) out[Attr.UserAgentProfile] = user_agent;
-  return out;
-}
-
-/** Build the SDK from providers and (validated) settings. */
-export function createMcpy(options: McpyOptions = {}): Mcpy {
-  const config = McpyConfigSchema.parse({ limits: options.limits, retry: options.retry, breaker: options.breaker, userAgent: options.userAgent });
-  const engine = new Engine({
-    pageProviders: options.pages ?? [],
-    searchProviders: options.search ?? [],
-    paperProviders: options.papers ?? [],
-    listingProviders: options.listings ?? [],
-    cryptoProviders: options.crypto ?? [],
-    cache: options.cache ?? new MemoryCache(),
-    http: new HttpClient({ fetch: options.fetch ?? globalThis.fetch.bind(globalThis), retry: config.retry }),
-    breaker: new CircuitBreaker(config.breaker),
-    limits: config.limits,
-    userAgents: { defaultProfile: config.userAgent.default, customString: config.userAgent.custom },
-  });
-  return new Mcpy(engine, options.telemetry ?? Telemetry.noop(), config.userAgent.default, options.scripts);
 }

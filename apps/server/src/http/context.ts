@@ -5,7 +5,7 @@
  */
 
 import type { Context } from "hono";
-import type { McpyApi, Transport } from "mcpy";
+import type { Mcpy, McpyApi, Transport } from "mcpy";
 import type { Telemetry } from "mcpy/telemetry";
 import type { Client } from "../clients.js";
 import type { Env, ServerEnv } from "../env.js";
@@ -28,6 +28,8 @@ export interface AppVariables {
   /** The SDK as this client calls it: its usage recorded, its cap enforced. */
   api: McpyApi;
   providers: ProviderSetup;
+  /** One cache entry by its full key (admin). */
+  inspectCache: Mcpy["inspectCache"];
   /** The client's daily cap in USD; undefined: none. */
   cap?: number;
   /** Undefined without the USAGE binding. */

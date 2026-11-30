@@ -9,6 +9,7 @@ import { advertised } from "./api/input.js";
 import { ToolName } from "./api/routes.js";
 import { toMcpyError } from "./errors.js";
 import { registerCryptoTools } from "./mcp-crypto.js";
+import { registerStockTools } from "./mcp-stocks.js";
 import {
   FetchInputSchema,
   FetchResultSchema,
@@ -168,4 +169,5 @@ export function registerMcpyTools(server: McpServer, api: McpyApi, options: Mcpy
 
   registerShoppingTools(server, api, allowed);
   registerCryptoTools(server, api, allowed);
+  registerStockTools(server, api, allowed);
 }

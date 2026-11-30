@@ -51,13 +51,16 @@ const failing: McpyApi = {
   shoppingSimilar: () => Promise.reject(new McpyError(ErrorCode.UpstreamFailed, "could not read the listing")),
   cryptoMarket: () => Promise.reject(new McpyError(ErrorCode.NoProviders, "no crypto source is configured for market data")),
   cryptoCoin: () => Promise.reject(new McpyError(ErrorCode.InvalidInput, "invalid input")),
+  stockQuote: () => Promise.reject(new McpyError(ErrorCode.NoProviders, "no stock source is configured for quotes")),
+  stockHistory: () => Promise.reject(new McpyError(ErrorCode.NotFound, "no source has prices for ZZZZ")),
+  stockFundamentals: () => Promise.reject(new McpyError(ErrorCode.InvalidInput, "invalid input")),
   fetchBatch: () => Promise.reject(new McpyError(ErrorCode.InvalidInput, "invalid input")),
 };
 
 describe("registerMcpyTools registration", () => {
   const tools = capture(sdk());
 
-  it("registers exactly the fetch, grep, search, paper, shopping and crypto tools", () => {
+  it("registers exactly the fetch, grep, search, paper, shopping, crypto and stock tools", () => {
     expect([...tools.keys()].sort()).toEqual(
       [
         ToolName.Fetch,
@@ -71,6 +74,9 @@ describe("registerMcpyTools registration", () => {
         ToolName.ShoppingItem,
         ToolName.CryptoMarket,
         ToolName.CryptoCoin,
+        ToolName.StockQuote,
+        ToolName.StockHistory,
+        ToolName.StockFundamentals,
       ].sort(),
     );
   });

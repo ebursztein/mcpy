@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createMcpy, MemoryCache } from "mcpy";
+import { createMcpy, LayeredCache } from "mcpy";
 import { brightData, direct } from "mcpy/providers";
 
 const DEV_VARS = new URL("../../../../apps/server/.dev.vars", import.meta.url);
@@ -23,7 +23,7 @@ const vars: Record<string, string> = {
   ...(process.env as Record<string, string>),
 };
 
-const mcpy = () => createMcpy({ cache: new MemoryCache(), pages: [direct()] });
+const mcpy = () => createMcpy({ cache: new LayeredCache(), pages: [direct()] });
 
 describe("fashion stores (live)", () => {
   it.each(["therealreal", "poshmark"] as const)("%s: searches, pages, and reads an item with its photo", async (store) => {
@@ -59,7 +59,7 @@ describe("fashion stores (live)", () => {
 
 describe.skipIf(!vars["BRIGHTDATA_API_KEY"] || !vars["BRIGHTDATA_UNLOCKER_ZONE"])("gilt (live)", () => {
   it("searches through the unlocker", async () => {
-    const sdk = createMcpy({ cache: new MemoryCache(), pages: [direct(), brightData({ apiKey: vars["BRIGHTDATA_API_KEY"]!, zone: vars["BRIGHTDATA_UNLOCKER_ZONE"]! })] });
+    const sdk = createMcpy({ cache: new LayeredCache(), pages: [direct(), brightData({ apiKey: vars["BRIGHTDATA_API_KEY"]!, zone: vars["BRIGHTDATA_UNLOCKER_ZONE"]! })] });
     const r = await sdk.shoppingFashion({ marketplaces: ["gilt"], query: "gucci loafers", max_results: 5, max_age: 0 });
     expect(r.marketplaces[0]).toMatchObject({ marketplace: "gilt", status: "ok" });
     expect(r.results[0]).toMatchObject({ marketplace: "gilt", url: expect.stringMatching(/^https:\/\/www\.gilt\.com\/p\//) });

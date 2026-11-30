@@ -1,6 +1,6 @@
 # mcpy
 
-Web and paper tools for AI agents (fetch, grep, search, paper search), as:
+Web, paper, shopping, crypto and stock tools for AI agents, as:
 
 - **an SDK** on npm: [`mcpy`](packages/mcpy), usable from any TypeScript project
 - **a hosted server** on Cloudflare Workers: [`apps/server`](apps/server), exposing the
@@ -37,6 +37,9 @@ which tool to use when, errors, and safety rules.
 | `shopping_item` | `POST /v1/shopping/item` | One listing in full: description, photos (the first attached), item specifics; for fashion, measurements, condition notes, disclosed defects, return policy |
 | `crypto_market` | `GET\|POST /v1/crypto/market` | Coins as they are now, with whole-market totals |
 | `crypto_coin` | `GET\|POST /v1/crypto/coin` | A few coins day by day |
+| `stock_quote` | `GET\|POST /v1/stocks/quote` | Latest price of up to 25 stocks, ETFs, funds, indices or currencies, on most exchanges (crypto: `crypto_coin`, `crypto_market`) |
+| `stock_history` | `GET\|POST /v1/stocks/history` | One symbol's daily, weekly or monthly bars, with dividends and splits |
+| `stock_fundamentals` | `GET\|POST /v1/stocks/fundamentals` | A US-listed company's fiscal years from its annual reports, latest balance sheet and shares outstanding |
 
 ### Parameters
 
@@ -46,6 +49,9 @@ which tool to use when, errors, and safety rules.
 | grep | `url`, `pattern`, `literal`, `context`, `max_matches`, `format`, `user_agent`, `render`, `wait_ms`, `method`, `body`, `headers`, `max_age` |
 | search | `query`, `type`, `max_results`, `page`, `country`, `language`, `recency`, `device`, `sites`, `exclude_sites`, `mode`, `max_age` |
 | papers | `query` and/or `author`, `max_results`, `page`, `year_from`, `year_to`, `open_access`, `sort` (`relevance`\|`citations`\|`newest`), `collection` (`preprints`\|`biomedical`), `mode`, `max_age` |
+| stock_quote | `symbols` (e.g. `AAPL`, `BRK-B`, `^GSPC`, `SAP.DE`, `EURUSD=X`; a crypto pair such as `BTC-USD` is refused with `invalid_input` pointing to the crypto tools; a bare coin symbol a listed instrument also uses, such as `BTC` (an ETF), is answered with a `warning`), `max_age` (default 60) |
+| stock_history | `symbol`, `from`, `to` (YYYY-MM-DD; default the last 30 days), `interval` (`day`\|`week`\|`month`), `max_age`; at most 400 bars a call |
+| stock_fundamentals | `symbol`, `years` (1-10, default 5), `max_age` (default a day) |
 
 - `user_agent`: `default` (honest mcpy agent), `chrome`, `safari`, `firefox`, `mobile`, `googlebot`.
 - `type`: `web`, `news`, `images`, `videos`, `shopping`, `jobs`, `places`.
@@ -56,7 +62,7 @@ which tool to use when, errors, and safety rules.
 - `render: true`: run the page's JavaScript in a real browser first, for pages that fill in their content with scripts; `wait_ms` (up to 15,000) gives it extra time. Only sources that render are tried; `no_providers` when the server has none.
 - `method`: `GET` (default), `HEAD`, or `POST`, `PUT`, `PATCH`, `DELETE` with a `body` (up to 100,000 characters) for APIs that take one; a JSON body without a `Content-Type` header is sent as `application/json`. Only a direct request sends a method other than GET (no paid fallback). A POST or PATCH is never sent twice unless the target answers 408, 425 or 429; PUT and DELETE retry as GETs do. `headers`: up to 20 extra request headers (`Host`, `Content-Length` and connection headers are refused). Method, body, headers and `render` are all part of the cache key. These fields need POST /v1/fetch with a JSON body.
 - `max_age` on fetch and grep defaults to an hour for GET and HEAD, and to 0 for POST, PUT, PATCH and DELETE: a write reaches the site every time unless you pass one (a JSON-RPC read, say). A write's cached answer is kept for the client that sent it; a read's is shared.
-- Batch: `POST /v1/fetch/batch` with `{"requests": [...]}` takes up to 64 fetch inputs and answers each in order, `{"result": ...}` or `{"error": ...}`; one failing never fails the others; give a request an `id` and its answer carries it. At most 6 requests are in flight, 4 to any one site, identical reads in a batch are fetched once (every write is sent), and a request not started within 25 s is answered `timeout` without being sent. Each request is a fetch of its own (its `max_age`, `free_only`, spending, usage row), and each request counts against the per-key rate limit as the call it replaces: a batch of N counts N, and one the limit has no room for is refused (429) before any of it runs. `meta` totals `cost_usd`, `fetched`, `deduplicated`, `cache_hits` and `failed`. SDK: `mcpy.fetchBatch({ requests })`.
+- Batch: `POST /v1/fetch/batch` with `{"requests": [...]}` takes up to 64 fetch inputs and answers each in order, `{"result": ...}` or `{"error": ...}`; one failing never fails the others; give a request an `id` and its answer carries it. Every request is looked up in the cache at once (one KV read for the whole batch) and what the cache answers is answered right away; only requests that must call a site wait, at most 6 in flight, 4 to any one site. Identical reads in a batch are fetched once (every write is sent), and a request still waiting to call its site after 25 s is answered `timeout` without being sent. Each request is a fetch of its own (its `max_age`, `free_only`, spending, usage row), and each request counts against the per-key rate limit as the call it replaces: a batch of N counts N, and one the limit has no room for is refused (429) before any of it runs. `meta` totals `cost_usd`, `fetched`, `deduplicated`, `cache_hits` and `failed`. SDK: `mcpy.fetchBatch({ requests })`.
 - Long pages: pass the returned `next_offset` as `offset`, with the returned `version`, to read on (every part then comes from the same copy of the page), or pass a `script` (`export default (page) => value`) that runs on the whole page and returns only what it extracts, as JSON. Pages too long for one call come with a `tip` saying so.
 
 A parameter a tool does not take is refused (`invalid_input`, message
@@ -88,8 +94,9 @@ once, stacked by client x tool and day x tool, with today's spend against each
 cap. The maintainers' dashboard (dash.ly.tl, its own repository) reads it and
 `/v1/usage/log`; this server serves no pages.
 
-Operators also get `GET /v1/admin/providers` and `GET /v1/admin/spending`
-(today's estimated spend and cap per client), admin clients only.
+Operators also get `GET /v1/admin/providers`, `GET /v1/admin/spending`
+(today's estimated spend and cap per client) and `GET /v1/admin/cache?cache_key=<key>`
+(one cache entry, by the `mcpy.cache.key` a log shows), admin clients only.
 
 ```bash
 curl -s https://tools.example.com/v1/fetch \
@@ -197,6 +204,8 @@ Pushover itself.
 | `PAGE_PROVIDERS` | `direct,cloudflare_browser,firecrawl,brightdata` | Page fallback order |
 | `SEARCH_PROVIDERS` | `serpent,firecrawl,brightdata` | Search fallback order (cheapest first) |
 | `PAPER_PROVIDERS` | `openalex,arxiv,pubmed,semantic_scholar` | Paper index order |
+| `CRYPTO_PROVIDERS` | `coinmetrics,kaspa,dash,mempool,coingecko,miningpoolstats` | Crypto sources, merged field by field |
+| `STOCK_PROVIDERS` | `yahoo,nasdaq,alphavantage,edgar` | Stock sources: quotes and history go down the list for the symbols earlier ones did not know; fundamentals come from filings |
 | `LISTING_PROVIDERS` | `serpent` | Marketplace listing APIs, used only when no page source could fetch a shopping site's search page (today: the eBay sites) |
 | `ATTEMPT_TIMEOUT_MS` / `DEADLINE_MS` | `20000` / `60000` | Per attempt / per call |
 | `RETRIES` | `2` | Retries per upstream request |
@@ -209,6 +218,7 @@ Pushover itself.
 | `PAGE_CACHE_TTL_SECONDS` / `SEARCH_CACHE_TTL_SECONDS` / `PAPER_CACHE_TTL_SECONDS` | `3600` / `900` / `86400` | How long answers are kept. Each call reads only as old as its `max_age` allows, so keeping them longer only lets callers opt in to older copies |
 | `DEFAULT_USER_AGENT` | `default` | `default`, `chrome`, `safari`, `firefox`, `mobile`, `googlebot` |
 | `USER_AGENT_STRING` | - | Replace the `default` user-agent string |
+| `SEC_USER_AGENT` | `mcpy/1.0 (+https://www.npmjs.com/package/mcpy)` | User agent for company filings. SEC wants a tool or service and a contact, and refuses `default` (it links to github.com); set this only to name your own |
 | `ALLOWED_HOSTNAMES` | - | Accepted Host headers (set on custom domains) |
 | `ALLOWED_ORIGIN_HOSTNAMES` | - | Extra browser origins allowed to call `/mcp` |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
@@ -221,6 +231,7 @@ Pushover itself.
 | `BRIGHTDATA_API_KEY`, `BRIGHTDATA_UNLOCKER_ZONE`, `BRIGHTDATA_SERP_ZONE` | - | Bright Data |
 | `SERPENT_API_KEY` | - | Serpent (apiserpent.com): web, news and image search ($0.60 per 1,000 calls on the default tier) and the eBay listing fallback ($0.40 per 1,000). Prepaid credit; a 402 means it ran out and search falls back to the next source |
 | `OPENALEX_API_KEY` | - | Free at openalex.org/settings/api. Needed on Cloudflare: without it OpenAlex shares one small daily budget per IP, and Workers share IPs, so it answers 429 |
+| `ALPHAVANTAGE_API_KEY` | - | Free key from alphavantage.co (25 requests a day): the last stock source, for quotes and the last 100 days; skipped without it |
 | `SEMANTIC_SCHOLAR_API_KEY` | - | Enables Semantic Scholar (anonymous calls are rate-limited) |
 | `NCBI_API_KEY`, `NCBI_EMAIL` | - | Optional for PubMed: a free key raises the limit from 3 to 10 requests/s |
 | `PAPER_CACHE_TTL_SECONDS` | `86400` | Paper search cache TTL |

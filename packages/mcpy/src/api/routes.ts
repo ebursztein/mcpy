@@ -16,6 +16,9 @@ export const RestRoute = {
   ShoppingSimilar: "/v1/shopping/similar",
   CryptoMarket: "/v1/crypto/market",
   CryptoCoin: "/v1/crypto/coin",
+  StockQuote: "/v1/stocks/quote",
+  StockHistory: "/v1/stocks/history",
+  StockFundamentals: "/v1/stocks/fundamentals",
 } as const;
 export type RestRoute = (typeof RestRoute)[keyof typeof RestRoute];
 
@@ -32,6 +35,9 @@ const toolName = enumOf({
   ShoppingSimilar: "shopping_similar",
   CryptoMarket: "crypto_market",
   CryptoCoin: "crypto_coin",
+  StockQuote: "stock_quote",
+  StockHistory: "stock_history",
+  StockFundamentals: "stock_fundamentals",
 } as const);
 export const ToolName = toolName.values;
 export const ToolNameSchema = toolName.schema;

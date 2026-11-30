@@ -11,9 +11,10 @@
  *   GET      /v1/admin/dashboard                   (admin clients only: the data dash.ly.tl shows)
  *   GET      /v1/admin/providers                   (admin clients only)
  *   GET      /v1/admin/spending                    (admin clients only: today's spend per client)
- *   The two admin routes are gated by the admin role alone, not by tools: they
+ *   The other admin routes are gated by the admin role alone, not by tools: they
  *   are the operator's view of the server, and a tools list limits what a key
  *   calls, not what its role is. The dashboard reads usage, so it also needs `usage`.
+ *   GET      /v1/admin/cache?cache_key=<key>       (admin clients only: one cache entry, key as logs show it)
  *
  * POST takes a JSON body; GET takes the same fields as query parameters so
  * URL-only agents can call it (query.ts reads them by the route's schema).
@@ -41,6 +42,9 @@ import {
   ShoppingCardsInputSchema,
   ShoppingItemInputSchema,
   ShoppingSearchInputSchema,
+  StockFundamentalsInputSchema,
+  StockHistoryInputSchema,
+  StockQuoteInputSchema,
   type McpyApi,
 } from "mcpy";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
@@ -54,7 +58,7 @@ import { batchSize, chargeCalls, rateLimited } from "./rate-limit.js";
 import { dashboardData, UsageRoute, usageLogFor, usageSummary, type UsageDeps } from "./usage/api.js";
 import { DashboardInputSchema, UsageInputSchema, UsageLogInputSchema } from "./usage/schema.js";
 
-export const AdminRoute = { Providers: "/v1/admin/providers", Spending: "/v1/admin/spending" } as const;
+export const AdminRoute = { Providers: "/v1/admin/providers", Spending: "/v1/admin/spending", Cache: "/v1/admin/cache" } as const;
 
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...headers } });
@@ -88,6 +92,9 @@ const OPERATIONS: Record<RestRoute, Operation> = {
   [RestRoute.ShoppingSimilar]: { tool: ToolName.ShoppingSimilar, schema: ShoppingSimilarInputSchema, run: (api, input) => api.shoppingSimilar(input as never) },
   [RestRoute.CryptoMarket]: { tool: ToolName.CryptoMarket, schema: CryptoMarketInputSchema, run: (api, input) => api.cryptoMarket(input as never) },
   [RestRoute.CryptoCoin]: { tool: ToolName.CryptoCoin, schema: CryptoCoinInputSchema, run: (api, input) => api.cryptoCoin(input as never) },
+  [RestRoute.StockQuote]: { tool: ToolName.StockQuote, schema: StockQuoteInputSchema, run: (api, input) => api.stockQuote(input as never) },
+  [RestRoute.StockHistory]: { tool: ToolName.StockHistory, schema: StockHistoryInputSchema, run: (api, input) => api.stockHistory(input as never) },
+  [RestRoute.StockFundamentals]: { tool: ToolName.StockFundamentals, schema: StockFundamentalsInputSchema, run: (api, input) => api.stockFundamentals(input as never) },
 };
 
 type UsageRead = (client: Client, input: unknown, deps: UsageDeps) => Promise<unknown>;
@@ -131,6 +138,13 @@ restRoutes.all(AdminRoute.Spending, adminOnly, async (c) => {
   return json(await spendingReport(budget, clientNames(configuredClients(config)), config.DAILY_BUDGET_USD, config.CLIENT_DAILY_BUDGETS_USD));
 });
 
+restRoutes.all(AdminRoute.Cache, adminOnly, async (c) => {
+  // Not `key`: that parameter carries the caller's API key.
+  const key = c.req.query("cache_key");
+  if (!key) return errorResponse(new McpyError(ErrorCode.InvalidInput, "cache_key is required: the full cache key, as mcpy.cache.key in a log shows it"));
+  return json(await c.get("inspectCache")(key));
+});
+
 restRoutes.all(AdminRoute.Providers, adminOnly, (c) => {
   const providers = c.get("providers");
   return json({
@@ -139,6 +153,7 @@ restRoutes.all(AdminRoute.Providers, adminOnly, (c) => {
     papers: providers.papers.map((p) => p.id),
     listings: providers.listings.map((p) => p.id),
     crypto: providers.crypto.map((p) => p.id),
+    stocks: providers.stocks.map((p) => p.id),
     skipped: providers.skipped,
   });
 });

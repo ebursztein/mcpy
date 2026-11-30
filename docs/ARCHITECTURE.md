@@ -1,6 +1,6 @@
 # mcpy architecture
 
-mcpy gives agents web tools (fetch, grep, search), scholarly paper search, shopping and crypto market data through one SDK. The SDK
+mcpy gives agents web tools (fetch, grep, search), scholarly paper search, shopping, crypto market data and stock data through one SDK. The SDK
 hides which backend serves a request; the hosted server and the MCP endpoint
 are thin layers on top of it.
 
@@ -41,6 +41,60 @@ Rules, each enforced by tests where possible:
    server hands raw arguments to the SDK and a bad call gets mcpy's error body
    and a usage-log row like any other. REST GET reads query strings by the
    route's schema (apps/server/src/query.ts): lists, numbers, booleans, JSON maps.
+
+## Cache
+
+Everything mcpy keeps between calls goes through one small module, `src/cache/`:
+
+- **The cache** (`layered.ts`): `LayeredCache` is the only cache the SDK takes or exports:
+  `new LayeredCache({ kv, memory, memoryTtlSeconds })`. Its two layers (`store.ts`, internal)
+  are the isolate's memory and, when `kv` is given, Cloudflare KV; callers never choose one.
+  Without `kv` it is memory only (dev, tests, Node); `memory: false` and no `kv` keeps nothing.
+  The server passes the `CACHE` namespace and memory bounds of 2,000 entries, 8M characters,
+  none over 512k.
+  - Reads try memory first; a KV hit is copied to memory. Reads that reach KV together (until a
+    turn of the event loop passes with no new key) share one bulk get (up to 100 keys a request;
+    a batch's 64 lookups go in one): a fetch reads its page alone, so a hit costs
+    no extra keys, and only after a miss reads its site's route and paused flag, together, in
+    one request (two KV round trips on a miss instead of three). KV bills every key read
+    ($0.50 a million past 10M a month), bulk or not, so batching saves latency, not money;
+    what saves reads is memory, and not reading the route and paused flag on a hit.
+  - Writes go to both. With KV behind it, memory keeps an entry at most 60 s (KV's own
+    propagation delay), so another isolate's change shows as soon as KV would show it.
+  - Memory keeps one deep-frozen copy made from the same JSON text KV stores: both layers serve
+    the same value, a memory hit costs no parsing, and changing a served value throws instead
+    of changing the next caller's (the schemas below hand callers fresh objects anyway).
+  - A page's pin is written once per version: a pin already there is not written again.
+    Writes cost ten times reads ($5 a million past 1M a month) and are capped at one a
+    second per key.
+- **Spaces** (`spaces.ts`): the whole inventory of what is cached, one `CacheName` per kind
+  (`page`, `pin`, `search`, `papers`, `listings`, `crypto:market`, `crypto:coin`,
+  `crypto:table`, `stock:quote`, `stock:history`, `stock:fundamentals`, `stock:directory`,
+  `route`, `paid-failed`) with its version in `CACHE_VERSIONS`. A key is
+  `v<version>:<name>:<id>`, so a key read off a log says what it holds. Bump a version when what
+  a space stores changes shape or meaning: old entries are then never read again. Every space has
+  a zod schema each value read back must pass: exact for pages, pins, routes, paused sites and
+  `crypto_coin`'s coins; for values typed by interfaces (search hits, papers, listings, crypto
+  sources), `requiredFields` checks the fields a value cannot do without and keeps the rest.
+- **Reads and writes** (`shared.ts`, `SharedCache`, the engine's `cache`): one envelope for
+  every entry (value, provider, write time), the caller's `max_age` applied on read, and no
+  exceptions: a backend error, an invalid entry or a stale one is a miss. A write runs after the
+  response when the call can defer, and is awaited otherwise (pins pass no `defer`). Engine
+  operations and services use `engine.cached(space, id, ttl, maxAge, scope, run)`; the route,
+  paused-source and pin stores call `read`/`write` directly.
+- **Debugging**: every read and write logs one record on the call's trace with
+  `mcpy.cache.name`, `mcpy.cache.key`, `mcpy.cache.event` (`hit`, `miss`, `stale`, `invalid`,
+  `bypass`, `stored`, `failed`), `mcpy.cache.tier` (`memory` or `kv`, the layer that answered)
+  and `mcpy.cache.age_s` or `mcpy.cache.ttl_s`. Hits and misses are debug records
+  (`LOG_LEVEL=debug`); `failed` and `invalid` are warnings at every level.
+- **Hit rates**: every operation span carries its cache reads by outcome,
+  `mcpy.cache.reads.memory`, `.kv` and `.missed` (miss, stale, invalid or failed; bypassed reads
+  are not counted), and Analytics Engine stores them as double6, double7 and double8. A layer's
+  hit rate is its count over the three summed. Route and paused-site reads count too, and most
+  of them miss by design: most sites have no route, and few are ever paused.
+  `GET /v1/admin/cache?cache_key=<key>` (admins only; not `key`, which carries API keys) shows
+  the entry under a key from a log: its space and version, whether the code still reads that
+  version, the provider, write time and age, and the first 20,000 characters of its value.
 
 ## Shopping: services, sites, fetcher
 
@@ -172,6 +226,48 @@ by day. Contract: `schemas-crypto.ts`; sources: `providers/crypto-types.ts`; ser
   (`store` = "ZEC complete") with the source behind it; every result's `meta.call_id` is its log
   id, so a caller can have an admin look a figure's source up.
 
+## Stocks: quotes, history and fundamentals
+
+`stock_quote` (`mcpy.stockQuote`, `/v1/stocks/quote`), `stock_history` (`mcpy.stockHistory`,
+`/v1/stocks/history`) and `stock_fundamentals` (`mcpy.stockFundamentals`,
+`/v1/stocks/fundamentals`). Contract: `schemas-stocks.ts`; sources: `providers/stock-types.ts`;
+service: `services/stocks/`.
+
+- **No crypto**: crypto has its own tools (`crypto_coin`, `crypto_market`), so two tools never
+  quote a coin differently. A crypto pair (`isCryptoPair`: a coin against a currency or a coin,
+  BTC-USD, ETH-BTC; a one-letter share class like BRK-B is not one) is refused by the input
+  schema, before any source is asked; a symbol a source reports as crypto is refused after. A
+  bare coin symbol that a listed instrument also uses (BTC: Grayscale's Bitcoin Mini Trust ETF)
+  is answered, with a `warning` (`coinSymbolWarning`, worked out per answer, never cached) naming
+  what it is and where the coin's price is.
+- **Sources** (`STOCK_PROVIDERS`, default `yahoo,nasdaq,alphavantage,edgar`): Yahoo's chart API
+  (keyless, worldwide: stocks, ETFs, funds, indices, currencies, crypto pairs; one call per symbol
+  gives the quote in its meta and the bars; no session needed, unlike its quote API, which wants
+  cookies and a crumb and answers 429 once an address asks often), Nasdaq's quote API (US stocks
+  and ETFs, keyless; answers a Worker only with a browser user agent; figures are display text;
+  its history lags a session or two), Alpha Vantage (`ALPHAVANTAGE_API_KEY`, 25 requests a day,
+  one a second: the last resort, at most 5 symbols a call) and SEC EDGAR for filings (keyless; one
+  company-concept call per XBRL tag, since the whole company-facts file is several MB; tickers map
+  to company ids through SEC's ticker list, kept a day; SEC refuses a user agent linking to
+  github.com, so EDGAR sends its own, `mcpy/1.0 (+https://www.npmjs.com/package/mcpy)`, naming no
+  deployment; `SEC_USER_AGENT` replaces it).
+- **Order, not merge**: unlike crypto, a later source only answers what earlier ones did not know.
+  Quotes go down the list symbol by symbol; history and fundamentals take the first source with an
+  answer. A source failing moves on; the call fails only when no source answered.
+- **Caching**: each symbol's quote is its own entry (a day; `max_age`, default 60 s, decides what
+  is young enough), so overlapping calls share entries and their reads reach KV as one bulk get.
+  A history window's daily bars are kept a week once the window is past, an hour while it reaches
+  today; week and month bars are built from them (`aggregate`), so sources and intervals agree.
+  Fundamentals are kept a day, worked out for 10 years and cut to each call's `years`.
+- **Filings** (`filings.ts`): fiscal years are 10-K periods of 350 to 380 days (52- and 53-week
+  years); for one period the latest filing's value wins (restatements) and `filed` is the first
+  filing that reported it. A measure reads several tags, preferred first (revenue moved from
+  `Revenues` or `SalesRevenueNet` to `RevenueFromContractWithCustomerExcludingAssessedTax`).
+  Shares outstanding are the cover page's count, else the balance sheet's (companies with several
+  share classes state the cover count per class, which the API leaves out).
+- **Bounds**: 25 symbols a quote call; 400 bars a history call, enforced on input by span (550
+  days of day bars, 2,750 of week bars, 30 years of month bars); 10 fiscal years.
+
 ## Reliability
 
 | Concern | Mechanism |
@@ -195,7 +291,7 @@ by day. Contract: `schemas-crypto.ts`; sources: `providers/crypto-types.ts`; ser
 | JavaScript pages | `render: true` sends a fetch only to providers that run a real browser (Cloudflare Browser Rendering through its Workers binding, then Firecrawl); `wait_ms` gives the page time to finish. Without it, a script shell is served as is, however short: mcpy does not guess, the caller asks |
 | Requests beyond a GET | `method` (GET, HEAD, POST, PUT, PATCH, DELETE), `body` (writes only) and `headers` go only to providers that declare they can send them (`PageCapabilities.methods`); any method but GET reaches only a direct request, never a paid fallback. A caller's POST or PATCH is retried only after 408, 425 or 429, never after a 5xx or a lost connection; PUT and DELETE are idempotent and retry as GETs do. A 303 (but after a HEAD), and a 301/302 after a POST, turn the request into a GET without its body; other redirects keep both. Caller headers cannot set `Host`, `Content-Length` or connection headers |
 | Cost estimates | Providers estimate per request where the bill depends on it (Firecrawl search: 2 credits per 10 results), so caps see what a call really costs |
-| Many requests at once | `fetchBatch` / `POST /v1/fetch/batch` (up to 64; at most 6 in flight, the Worker runtime's own limit, so no request's timeout runs in its queue; 4 per host, under a browser's 6; identical reads fetched once; nothing started past a 25 s deadline) runs each request through the same `fetch` (`runFetchBatch`): the SDK over its own, the server over its recording API, so caching, `free_only`, the spending cap and one usage row per request (written together) are what a single fetch gets. A batch of N counts N against the per-key rate limit (`chargeCalls`: the binding counts one per call to it), checked before any of it runs. A request that fails is answered with its error in place |
+| Many requests at once | `fetchBatch` / `POST /v1/fetch/batch` (up to 64; every request starts at once, so the cache lookups share one bulk KV get and hits answer right away; a miss waits for the batch's `SitePacer` before calling its site (the engine's `scope.admit`, after the cache read and before the chain, whose deadline starts then): at most 6 in flight, the Worker runtime's own limit, so no request's timeout runs in its queue; 4 per host, under a browser's 6; identical reads fetched once; none sent past a 25 s deadline) runs each request through the same `fetch` (`runFetchBatch`): the SDK over its own, the server over its recording API, so caching, `free_only`, the spending cap and one usage row per request (written together) are what a single fetch gets. A batch of N counts N against the per-key rate limit (`chargeCalls`: the binding counts one per call to it), checked before any of it runs. A request that fails is answered with its error in place |
 | Repeat requests | Cache keyed by normalized URL / query, storing the page as fetched (scripts run on it afterwards, so a new script never refetches); every call (fetch, grep, search, papers) says how old an answer it accepts with one shared `max_age` field, 0 skipping the cache, for every method: a page is keyed by what it asked (method, URL, body, headers). A write (POST, PUT, PATCH, DELETE) without `max_age` always reaches the site, since only safe methods are cacheable by default (RFC 9110); a JSON-RPC read passes its own; written after the response when the host offers `defer` (Workers `waitUntil`); empty search results kept 60 s only |
 
 ## Observability

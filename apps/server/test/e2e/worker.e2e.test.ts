@@ -14,7 +14,7 @@
  */
 
 import { fileURLToPath } from "node:url";
-import { CacheStatus, CryptoCoinResultSchema, CryptoMarketResultSchema, ErrorBodySchema, ErrorCode, FetchResultSchema, GrepResultSchema, PaperSearchResultSchema, RestRoute, ToolName } from "mcpy";
+import { CacheStatus, CryptoCoinResultSchema, CryptoMarketResultSchema, ErrorBodySchema, StockHistoryResultSchema, StockQuoteResultSchema, ErrorCode, FetchResultSchema, GrepResultSchema, PaperSearchResultSchema, RestRoute, ToolName } from "mcpy";
 import { ProviderId } from "mcpy/providers";
 import { unstable_startWorker } from "wrangler";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -123,6 +123,21 @@ describe("crypto from a real Worker (free public sources)", () => {
     const days = CryptoCoinResultSchema.parse(JSON.parse(coin.text)).coins[0].days;
     expect(days.at(-1)?.status).toBe("live");
     expect(days.some((d) => d.status === "complete" && (d.network_hashrate_hs ?? 0) > 0)).toBe(true);
+  });
+});
+
+describe("stocks from a real Worker (free public sources)", () => {
+  it("quotes stocks and an index, and reads a month of bars, at no cost", async () => {
+    const quote = await post(RestRoute.StockQuote, { symbols: ["AAPL", "BRK-B", "^GSPC"] });
+    expect(quote.response.status, quote.text).toBe(200);
+    const q = StockQuoteResultSchema.parse(JSON.parse(quote.text));
+    expect(q.quotes.map((x) => x.symbol)).toEqual(["AAPL", "BRK-B", "^GSPC"]);
+    expect(q.quotes.every((x) => x.price > 0)).toBe(true);
+    expect(q.meta.cost_usd ?? 0).toBe(0);
+
+    const history = await post(RestRoute.StockHistory, { symbol: "MSFT" });
+    expect(history.response.status, history.text).toBe(200);
+    expect(StockHistoryResultSchema.parse(JSON.parse(history.text)).bars.length).toBeGreaterThan(15);
   });
 });
 

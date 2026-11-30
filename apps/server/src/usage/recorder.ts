@@ -33,8 +33,12 @@ function argsOf(input: Input): Record<string, unknown> {
 
 /** What every row of one call shares. */
 function baseRow(tool: Operation, input: Input, ctx: { client: string; keyLabel?: string; callId: string; started: number; transport?: CallContext["transport"] }) {
-  // crypto calls name coins, not a URL or a query: their symbols stand in for the query.
-  const symbols = Array.isArray(input["symbols"]) ? input["symbols"].filter((s): s is string => typeof s === "string").join(",") : undefined;
+  // crypto and stock calls name symbols, not a URL or a query: their symbols stand in for the query.
+  const symbols = Array.isArray(input["symbols"])
+    ? input["symbols"].filter((s): s is string => typeof s === "string").join(",")
+    : typeof input["symbol"] === "string"
+      ? input["symbol"]
+      : undefined;
   input = input["url"] === undefined && input["query"] === undefined && symbols ? { ...input, query: symbols } : input;
   const searchType = SearchTypeSchema.safeParse(input["type"] ?? (tool === Operation.Search ? "web" : undefined));
   return {
@@ -132,6 +136,9 @@ const METHODS: Record<Logged, Operation> = {
   shoppingSimilar: Operation.ShoppingSimilar,
   cryptoMarket: Operation.CryptoMarket,
   cryptoCoin: Operation.CryptoCoin,
+  stockQuote: Operation.StockQuote,
+  stockHistory: Operation.StockHistory,
+  stockFundamentals: Operation.StockFundamentals,
 };
 
 /**
@@ -140,12 +147,12 @@ const METHODS: Record<Logged, Operation> = {
  * its own; their rows are written together.
  */
 export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string; keyLabel?: string | undefined }, write: (rows: CallRow[]) => void): McpyApi {
-  const call = (method: Logged, writeRows: (rows: CallRow[]) => void) => async (input: unknown) => {
+  const call = (method: Logged, writeRows: (rows: CallRow[]) => void, extra: CallContext = {}) => async (input: unknown) => {
     const started = Date.now();
     const spend = counting(context.spendLimit);
     let served: { provider: string; parts?: Record<string, string> } | undefined;
     const { keyLabel, ...sdkContext } = context;
-    const api = mcpy.with({ ...sdkContext, spendLimit: spend, onServed: (s) => void (served = s) });
+    const api = mcpy.with({ ...sdkContext, ...extra, spendLimit: spend, onServed: (s) => void (served = s) });
     const ctx = { client: context.client, ...(keyLabel ? { keyLabel } : {}), callId: crypto.randomUUID(), started, transport: context.transport };
     const args = input && typeof input === "object" && !Array.isArray(input) ? (input as Input) : {};
     try {
@@ -162,9 +169,9 @@ export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string
   const api = Object.fromEntries(Object.keys(METHODS).map((m) => [m, call(m as Logged, write)])) as unknown as McpyApi;
   api.fetchBatch = async (input) => {
     const rows: CallRow[] = [];
-    const fetch = call("fetch", (r) => rows.push(...r)) as McpyApi["fetch"];
+    const push = (r: CallRow[]) => void rows.push(...r);
     try {
-      return await runFetchBatch(fetch, input);
+      return await runFetchBatch((request, admit) => call("fetch", push, { admit })(request) as ReturnType<McpyApi["fetch"]>, input);
     } finally {
       if (rows.length) write(rows);
     }
