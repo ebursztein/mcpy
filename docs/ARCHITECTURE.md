@@ -374,8 +374,7 @@ Dashboard data: the admin-only `/v1/admin/dashboard` gives every client's
 summary, the client x tool and day x tool stacks (usage/stacks.ts) and today's
 spend per cap. The pages live elsewhere: the maintainers' dashboard (dash.ly.tl,
 its own repository, behind Cloudflare Access) reads this route and
-`/v1/usage/log` over a service binding with an admin key. This server serves
-no pages and no static assets (removed 2026-11-25), and the lytl deployment
+`/v1/usage/log` over a service binding with an admin key. The lytl deployment
 answers on omnitoolkit.app and tools.ly.tl only (`workers_dev` and `preview_urls` off). Page
 attempt spans also carry the target host, so telemetry has cost per domain too.
 
@@ -388,6 +387,39 @@ when an add moves a client's day total past its warning line
 (`CAP_WARNING_PERCENT` of the cap) and once when it passes the cap (the
 budget object returns the exact total each add replaced, so float sums
 cannot fire either twice).
+
+## Accounts and the website
+
+People sign in on the website (`apps/web`) and get keys, MCP access and a small daily budget with no
+one adding them. Off unless the `ACCOUNTS` database, `SITE_URL` and `AUTH_SECRET` are all set
+(`docs/SELF-SERVICE.md`). The SDK knows nothing of it: a signed-in person's request is a `Client` like
+any other, with a `person` on it.
+
+- **Who**: Better Auth on D1 (`accounts/auth.ts`): GitHub, Google, Apple, sessions, and OAuth for MCP
+  clients. Loaded on the first sign-in request of an isolate, so tool calls never pay for it.
+- **What they may do** is ours (`accounts/people.ts`): role, tools, cap. A person is named `u-` and 8
+  characters in usage and telemetry, never their email; `MCPY_CLIENTS` may not use the form. They are
+  created when first seen. `ADMIN_ACCOUNTS` names admins by provider account id and is read on every
+  request. A person's tools never reach past their role's.
+- **Credentials**, resolved after `MCPY_CLIENTS` (which never reads the database): an API key (`otk_`,
+  ours, stored as a SHA-256, works on `/v1` and `/mcp`) or an OAuth access token (`ota_`, opaque, `/mcp`
+  only, checked against its expiry, its resource, its app and the person's standing consent on every
+  call). So revoking, disconnecting and blocking take effect on the next request. A session cookie works
+  on `/api/site` and `/api/auth` only, never on `/v1` or `/mcp`: no other site can spend a person's budget
+  through their browser. Changes on `/api/site` also need the site's own `Origin`.
+- **Spending** (`accounts/spending.ts`): each person's cap (theirs, else `PERSON_DAILY_BUDGET_USD`), and one
+  ceiling all of them share (`SIGNED_IN_DAILY_BUDGET_USD`, the `@signed-in` budget object; admins aside),
+  because free accounts are cheap to make. Without the BUDGET binding a person gets free sources only.
+- **MCP sign-in** (`http/oauth.ts`): a 401 on `/mcp` names the protected-resource metadata, which names the
+  authorization server; clients register themselves, and registering grants nothing until a person
+  consents. The one scope is `mcp`: apps get no name or email. All of it answers on `SITE_URL`'s host only.
+- **The site's API** (`src/site`) is `/api/site`; its pages are static files the Worker serves at a fixed
+  list of paths (`site/pages.ts`), with a strict content security policy and no framing
+  (`apps/web/public/_headers`). This reverses the 2026-11-25 rule that the server serves no pages: a
+  self-service site needs its pages on its sign-in's origin. dash.ly.tl stays a separate app.
+- **`apps/web`**: React, Tailwind, Untitled UI (copied into `src/untitled`, their style, not ours),
+  ApexCharts, TanStack Query, Table and Virtual. A tool's color is a shade of its family's hue
+  (`lib/tools.ts`), and every chart has a table view.
 
 ## User agents
 

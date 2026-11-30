@@ -85,14 +85,15 @@ reads its own log: `GET /v1/usage` (calls, paid calls, cache hit rate,
 errors, cost and time by tool, domain, store, backend, search type and day, plus
 today's spend against its cap; `days=1..30`) and `GET /v1/usage/log` (rows,
 newest first; filter with `tool`, `domain`, `store`, `search_type`, `query`,
-`paid_only`, `errors_only`, `cache_hits_only`). MCP clients get the same as
+`key_label`, `paid_only`, `errors_only`, `cache_hits_only`; pass the returned
+`next_before` as `before` to read on). MCP clients get the same as
 the `usage` and `usage_log` tools. Admin clients may pass `client=<name>`, or
 `client=*` for every client.
 
 `GET /v1/admin/dashboard` (admin clients only) gives every client's usage at
 once, stacked by client x tool and day x tool, with today's spend against each
 cap. The maintainers' dashboard (dash.ly.tl, its own repository) reads it and
-`/v1/usage/log`; this server serves no pages.
+`/v1/usage/log`.
 
 Operators also get `GET /v1/admin/providers`, `GET /v1/admin/spending`
 (today's estimated spend and cap per client) and `GET /v1/admin/cache?cache_key=<key>`
@@ -124,6 +125,12 @@ Wrangler creates the KV namespace (cache), Analytics Engine dataset
 `apps/server/wrangler.jsonc` is the maintainers' deployment at
 `omnitoolkit.app` (and `tools.ly.tl` while its clients move over), a complete custom-domain example
 (`npm run deploy -- --env lytl`).
+
+### The website
+
+Optionally, people sign in (GitHub, Google, Apple) and serve themselves: a daily budget, API keys, MCP
+clients connected by signing in, and charts of what they used and spent. Set-up is in
+[docs/SELF-SERVICE.md](docs/SELF-SERVICE.md); without it the server knows only the keys below.
 
 ### Clients and keys
 
@@ -201,6 +208,9 @@ Pushover itself.
 | Var | Default | Purpose |
 | --- | --- | --- |
 | `MCPY_CLIENTS` (secret) | - | API clients |
+| `SITE_URL`, `AUTH_SECRET` (secret) | - | Turn the website on, with the `ACCOUNTS` database ([docs/SELF-SERVICE.md](docs/SELF-SERVICE.md), which also lists the sign-in credentials) |
+| `ADMIN_ACCOUNTS` | - | Signed-in admins, as `provider:account-id` |
+| `PERSON_DAILY_BUDGET_USD` / `SIGNED_IN_DAILY_BUDGET_USD` | `0.25` / `5` | Estimated USD a day for a signed-in person, and for all of them together |
 | `PAGE_PROVIDERS` | `direct,cloudflare_browser,firecrawl,brightdata` | Page fallback order |
 | `SEARCH_PROVIDERS` | `serpent,firecrawl,brightdata` | Search fallback order (cheapest first) |
 | `PAPER_PROVIDERS` | `openalex,arxiv,pubmed,semantic_scholar` | Paper index order |

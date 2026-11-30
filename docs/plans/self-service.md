@@ -1,6 +1,19 @@
 # Self-service omnitoolkit.app
 
-Status (2026-11-27): step 1 (Hono) done; step 2 (D1 and Better Auth) next.
+Status (2026-11-30): steps 1 to 4 built and tested; step 5 (MCP sign-in) built and tested against a local
+client, not yet from Claude and ChatGPT; step 6 (cutover) waits for a deploy (`docs/SELF-SERVICE.md`).
+
+Built differently from the plan below, on purpose:
+
+- **API keys and roles are ours**, not Better Auth's API key and admin plugins: a key is five columns and one
+  lookup, where the plugin writes to the database on every call and rate-limits by default, and the admin
+  plugin adds impersonation and password routes nobody needs.
+- **Sessions never authenticate `/v1` or `/mcp`**; the website has its own `/api/site` routes.
+- **`MCPY_CLIENTS` is checked first**, so the owner's keys do not depend on the database.
+- **OAuth tokens are opaque**, looked up on each call, so disconnecting an app works at once.
+- **A top-up asks for a new daily budget**; approving it sets the person's cap.
+- **Plain Vite**, served as Worker assets, rather than `@cloudflare/vite-plugin`.
+- **Open questions, as built** (both are vars): the ceiling is $5; a new person has every tool in `USER_TOOLS`.
 
 ## Why
 
