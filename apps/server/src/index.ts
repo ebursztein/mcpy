@@ -9,6 +9,7 @@ import { Attr, parseTraceparent } from "mcpy/telemetry";
 import { ANONYMOUS, extractKey, findClient, parseClients, stripUrlKey, type Client } from "./clients.js";
 import { capFor, dailySpendLimit, spendingReport, spentToday } from "./budget.js";
 import { ConfigError, loadEnv, type Env, type ServerEnv } from "./env.js";
+import { nameMcpMediaTypes } from "./mcp-accept.js";
 import { sdkFor } from "./mcpy.js";
 import { chargeCalls, rateLimited } from "./rate-limit.js";
 import { rateLimitPolicyHeaders } from "./call-headers.js";
@@ -128,7 +129,7 @@ export default {
         const options = { admin: { providers, spending, cache: (key: string) => mcpy.inspectCache(key) }, usage, budget: callBudget, chargeCalls: charge };
         return finish(withHeaders(await handleRest(request, url, api, client, options), { ...ids, ...rateLimitPolicyHeaders() }));
       }
-      return finish(withHeaders(await mcpHandler(config, api, usage && { client, deps: usage })(stripUrlKey(request, url), env, ctx), ids));
+      return finish(withHeaders(await mcpHandler(config, api, usage && { client, deps: usage })(nameMcpMediaTypes(stripUrlKey(request, url)), env, ctx), ids));
     } catch (err) {
       span.recordError(err);
       base.log(LogLevel.Error, "unhandled error", { [Attr.Reason]: err instanceof Error ? err.message : String(err) }, span.context);

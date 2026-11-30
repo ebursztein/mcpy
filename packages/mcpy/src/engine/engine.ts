@@ -5,6 +5,7 @@ import { resolveUserAgent, type UserAgentConfig } from "../http/user-agents.js";
 import type { FetchedPage, FoundPage, PageProvider, PageRequest, ProviderCall, SearchProvider, SearchRequest } from "../providers/types.js";
 import type { PaperProvider, PaperRequest } from "../providers/paper-types.js";
 import type { CryptoProvider } from "../providers/crypto-types.js";
+import type { DecisionProvider } from "../providers/decision-types.js";
 import type { StockProvider } from "../providers/stock-types.js";
 import type { ListingPage, ListingProvider, ListingRequest } from "../providers/listing-types.js";
 import { Attr } from "../telemetry/attributes.js";
@@ -45,6 +46,8 @@ export interface EngineDeps {
   cryptoProviders?: CryptoProvider[];
   /** Stock quote, history and fundamentals sources (services/stocks). */
   stockProviders?: StockProvider[];
+  /** Decision models (services/decide.ts). */
+  decisionProviders?: DecisionProvider[];
   cache: LayeredCache;
   http: HttpClient;
   breaker: CircuitBreaker;
@@ -99,6 +102,10 @@ export class Engine {
 
   get stockProviders(): StockProvider[] {
     return this.deps.stockProviders ?? [];
+  }
+
+  get decisionProviders(): DecisionProvider[] {
+    return this.deps.decisionProviders ?? [];
   }
 
   /** Tunables an operation kept in its own module needs (grace period, cache lifetimes). */
@@ -224,8 +231,8 @@ export class Engine {
   }
 
   /** One fallback chain over `providers`, with the engine's timeouts, breaker, telemetry and spending limit. */
-  chain<P extends ChainProvider, T>(providers: P[], attempt: (p: P, call: ProviderCall) => Promise<T>, judge: (value: T) => Judgement, deadlineAt: number, scope: CallScope, describe?: (value: T) => Record<string, number>): Promise<ChainResult<T>> {
-    return runChain({ providers, attempt: (p, signal, timeoutMs, parent) => attempt(p, this.call(signal, timeoutMs, deadlineAt, scope, parent)), judge, describe, ...this.chainCommon(deadlineAt, scope) });
+  chain<P extends ChainProvider, T>(providers: P[], attempt: (p: P, call: ProviderCall) => Promise<T>, judge: (value: T) => Judgement, deadlineAt: number, scope: CallScope, describe?: (value: T) => Record<string, number>, own: { attemptTimeoutMs?: number; cost?: (p: P) => number } = {}): Promise<ChainResult<T>> {
+    return runChain({ providers, attempt: (p, signal, timeoutMs, parent) => attempt(p, this.call(signal, timeoutMs, deadlineAt, scope, parent)), judge, describe, ...this.chainCommon(deadlineAt, scope), ...own });
   }
 
   private chainCommon(deadlineAt: number, scope: CallScope) {

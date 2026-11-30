@@ -109,7 +109,7 @@ npm run deploy
 Wrangler creates the KV namespace (cache), Analytics Engine dataset
 (metrics), rate limiter and spending Durable Object on first deploy. The `lytl` environment in
 `apps/server/wrangler.jsonc` is the maintainers' deployment at
-`tools.ly.tl`, a complete custom-domain example
+`omnitoolkit.app` (and `tools.ly.tl` while its clients move over), a complete custom-domain example
 (`npm run deploy -- --env lytl`).
 
 ### Clients and keys
@@ -182,6 +182,7 @@ Pushover itself.
 | `PAPER_PROVIDERS` | `openalex,arxiv,pubmed,semantic_scholar` | Paper index order |
 | `CRYPTO_PROVIDERS` | `coinmetrics,kaspa,dash,mempool,coingecko,miningpoolstats` | Crypto sources, merged field by field |
 | `STOCK_PROVIDERS` | `yahoo,nasdaq,alphavantage,edgar` | Stock sources: quotes and history go down the list for the symbols earlier ones did not know; fundamentals come from filings |
+| `DECISION_PROVIDERS` | `clef,clef_flash` | Decision models, tried in order, 3 s each; they score how well listings match (`shopping_search`). Need a Workers AI binding named `AI` (`"ai": { "binding": "AI" }`); without it nothing is scored |
 | `LISTING_PROVIDERS` | `serpent` | Marketplace listing APIs, used only when no page source could fetch a shopping site's search page (today: the eBay sites) |
 | `ATTEMPT_TIMEOUT_MS` / `DEADLINE_MS` | `20000` / `60000` | Per attempt / per call |
 | `RETRIES` | `2` | Retries per upstream request |

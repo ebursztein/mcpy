@@ -28,14 +28,18 @@ import {
   type ListingProvider,
   type PageProvider,
   type SearchProvider,
+  workersAiDecisions,
+  WorkersAiModel,
+  type DecisionProvider,
   type StockProvider,
 } from "mcpy/providers";
 import { bindingRenderer, type BrowserBindingLike } from "./browser.js";
-import type { ServerEnv } from "./env.js";
+import type { AiBindingLike, ServerEnv } from "./env.js";
 
 /** Worker bindings a provider can run on instead of an API key. */
 export interface ProviderBindings {
   browser?: BrowserBindingLike;
+  ai?: AiBindingLike;
 }
 
 export const SkipReason = { MissingCredentials: "missing_credentials", NotSupported: "not_supported" } as const;
@@ -53,7 +57,8 @@ export interface ProviderSetup {
   listings: ListingProvider[];
   crypto: CryptoProvider[];
   stocks: StockProvider[];
-  skipped: { pages: Skipped[]; search: Skipped[]; papers: Skipped[]; listings: Skipped[]; crypto: Skipped[]; stocks: Skipped[] };
+  decisions: DecisionProvider[];
+  skipped: { pages: Skipped[]; search: Skipped[]; papers: Skipped[]; listings: Skipped[]; crypto: Skipped[]; stocks: Skipped[]; decisions: Skipped[] };
 }
 
 /** A provider, or null when its credentials are missing. */
@@ -112,6 +117,16 @@ const STOCK_BUILDERS: Builders<StockProvider> = {
   [ProviderId.Edgar]: (e) => edgar({ userAgent: e.SEC_USER_AGENT }),
 };
 
+const decisionModel = (model: WorkersAiModel): Build<DecisionProvider> => (_e, b) => {
+  const ai = b.ai;
+  return ai ? workersAiDecisions({ model, run: (name, inputs) => ai.run(name, inputs) }) : null;
+};
+
+const DECISION_BUILDERS: Builders<DecisionProvider> = {
+  [ProviderId.Clef]: decisionModel(WorkersAiModel.Clef),
+  [ProviderId.ClefFlash]: decisionModel(WorkersAiModel.ClefFlash),
+};
+
 const firecrawlOptions = (e: ServerEnv, apiKey: string) => ({ apiKey, apiUrl: e.FIRECRAWL_API_URL, usdPerCredit: e.FIRECRAWL_USD_PER_CREDIT });
 
 function resolve<P>(order: ProviderId[], builders: Builders<P>, env: ServerEnv, bindings: ProviderBindings): { chain: P[]; skipped: Skipped[] } {
@@ -135,6 +150,7 @@ export function buildProviders(env: ServerEnv, bindings: ProviderBindings = {}):
   const listings = resolve(env.LISTING_PROVIDERS, LISTING_BUILDERS, env, bindings);
   const crypto = resolve(env.CRYPTO_PROVIDERS, CRYPTO_BUILDERS, env, bindings);
   const stocks = resolve(env.STOCK_PROVIDERS, STOCK_BUILDERS, env, bindings);
+  const decisions = resolve(env.DECISION_PROVIDERS, DECISION_BUILDERS, env, bindings);
   return {
     pages: pages.chain,
     search: search.chain,
@@ -142,6 +158,7 @@ export function buildProviders(env: ServerEnv, bindings: ProviderBindings = {}):
     listings: listings.chain,
     crypto: crypto.chain,
     stocks: stocks.chain,
-    skipped: { pages: pages.skipped, search: search.skipped, papers: papers.skipped, listings: listings.skipped, crypto: crypto.skipped, stocks: stocks.skipped },
+    decisions: decisions.chain,
+    skipped: { pages: pages.skipped, search: search.skipped, papers: papers.skipped, listings: listings.skipped, crypto: crypto.skipped, stocks: stocks.skipped, decisions: decisions.skipped },
   };
 }

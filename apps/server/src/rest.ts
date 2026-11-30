@@ -119,6 +119,7 @@ export async function handleRest(request: Request, url: URL, api: McpyApi, clien
       listings: providers.listings.map((p) => p.id),
       crypto: providers.crypto.map((p) => p.id),
       stocks: providers.stocks.map((p) => p.id),
+      decisions: providers.decisions.map((p) => p.id),
       skipped: providers.skipped,
     });
   }

@@ -1,19 +1,30 @@
 /**
  * What mcpy applies on the rows when a site does not: price bounds, sort and
  * the listing filters. A filter the site applied (SiteRequest.applies) is
- * trusted. A filter on a field no row states is reported as ignored instead
+ * trusted, except for a format or condition a row states otherwise (eBay's
+ * format filter passes auctions that also have a Buy It Now price). A filter on a field no row states is reported as ignored instead
  * of emptying the page; rows that lack a field the others state are dropped
  * (they cannot be shown to match). Category and attributes exist only on the
  * site's side: a site that did not apply them reports them ignored.
  */
 
 import { RequestPart, type RequestPart as Part } from "../common.js";
-import { CARD_CONDITION_ORDER, ShoppingSort, type Listing, type ShoppingSearchQuery } from "./schema.js";
+import { CARD_CONDITION_ORDER, ListingFormat, ShoppingSort, type Listing, type ShoppingSearchQuery } from "./schema.js";
 import type { SiteRequest } from "../../sites/types.js";
 
 export interface Filtered {
   rows: Listing[];
   ignored: Part[];
+  /** Rows dropped for stating what a filter the site claimed should have excluded. */
+  contradicted: number;
+}
+
+const saleKind = (f: ListingFormat): "auction" | "wanted" | "sale" => (f === ListingFormat.Auction ? "auction" : f === ListingFormat.Wanted ? "wanted" : "sale");
+
+/** Whether a row's stated format or condition contradicts a filter its site applied. An ask that takes offers can be bought at its price, so the two are one kind of sale. */
+function contradicts(l: Listing, input: ShoppingSearchQuery, applies: NonNullable<SiteRequest["applies"]>): boolean {
+  if (applies.format && input.format && l.format && !input.format.some((f) => saleKind(f) === saleKind(l.format!))) return true;
+  return Boolean(applies.condition && input.condition && l.condition && !input.condition.includes(l.condition));
 }
 
 function byField(rows: Listing[], has: (l: Listing) => boolean, keep: (l: Listing) => boolean, part: Part, ignored: Part[]): Listing[] {
@@ -26,8 +37,9 @@ function byField(rows: Listing[], has: (l: Listing) => boolean, keep: (l: Listin
 
 export function applyFilters(rows: Listing[], input: ShoppingSearchQuery, req: SiteRequest): Filtered {
   const ignored: Part[] = [];
-  let out = rows;
   const applies = req.applies ?? {};
+  let out = rows.filter((l) => !contradicts(l, input, applies));
+  const contradicted = rows.length - out.length;
   if (input.min_price !== undefined && !applies.minPrice) {
     out = byField(out, (l) => l.price !== undefined, (l) => l.price!.amount >= input.min_price!, RequestPart.MinPrice, ignored);
   }
@@ -66,7 +78,7 @@ export function applyFilters(rows: Listing[], input: ShoppingSearchQuery, req: S
     // Sorting one page locally is not the site's order across all its results.
     ignored.push(RequestPart.Sort);
   }
-  return { rows: out, ignored };
+  return { rows: out, ignored, contradicted };
 }
 
 /** Rows sorted by `sort` when every row states the field; otherwise undefined. */

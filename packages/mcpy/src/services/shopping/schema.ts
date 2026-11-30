@@ -76,6 +76,12 @@ export const TitleMatch = titleMatch.values;
 export const TitleMatchSchema = titleMatch.schema;
 export type TitleMatch = z.infer<typeof TitleMatchSchema>;
 
+/** Whether the rows carry match scores: all of them, some, or none (no model answered). */
+const matchStatus = enumOf({ Scored: "scored", Partial: "partial", Unscored: "unscored" } as const);
+export const MatchStatus = matchStatus.values;
+export const MatchStatusSchema = matchStatus.schema;
+export type MatchStatus = z.infer<typeof MatchStatusSchema>;
+
 export const MAX_LISTINGS = 60;
 export const MAX_SEARCH_DETAILS = 10;
 
@@ -103,6 +109,8 @@ export const ShoppingSearchInputSchema = z
     title_match: TitleMatchSchema.default(TitleMatch.Auto).describe(
       "Rows whose title lacks the query are dropped: all_words (every word), phrase (the words together, in order), any (the site's own matching). auto: all_words on sites that match loosely, any elsewhere",
     ),
+    wanted: z.string().trim().min(1).max(500).optional().describe("What counts as a match, in a phrase that completes 'Is this listing ...?', e.g. \"a complete PS5 Pro console, not an accessory, cover or another model\". Scores are better with it"),
+    min_match: z.number().min(0).max(1).optional().describe("Drop listings whose match is below this, e.g. 0.3; unscored ones are kept"),
     max_results: z.number().int().min(1).max(MAX_LISTINGS).default(MAX_LISTINGS).describe("Listings in total for this call"),
     max_products: z.number().int().min(1).max(10).default(3).describe("Card sites and shops: product pages to open for their sellers' listings (one fetch each)"),
     cursor: z.string().min(1).max(MAX_CURSOR_CHARS).optional().describe("next_cursor from the previous call, with the same other inputs. A site that failed or timed out on its first page is not in it: search again without a cursor to retry it"),
@@ -160,6 +168,7 @@ export const ListingSchema = z.object({
     .optional()
     .describe("The store showed a listing from another country in its own currency or with its own taxes; the seller's own price may differ"),
   image: UrlSchema.optional(),
+  match: z.number().min(0).max(1).optional().describe("How likely the listing is the product searched for, from what the seller states; not whether it is genuine"),
   details: SearchDetailsSchema.optional(),
 });
 export type Listing = z.infer<typeof ListingSchema>;
@@ -192,6 +201,7 @@ export type MarketplaceReport = z.infer<typeof MarketplaceReportSchema>;
 export const ShoppingSearchResultSchema = z.object({
   query: z.string(),
   results: z.array(ListingSchema),
+  match_status: MatchStatusSchema.optional(),
   marketplaces: z.array(MarketplaceReportSchema),
   next_cursor: z.string().max(MAX_CURSOR_CHARS).optional(),
   meta: ResultMetaSchema,
@@ -202,7 +212,7 @@ export const ShoppingItemInputSchema = z.object({
   max_age: maxAgeField(900),
 });
 
-export const ShoppingItemResultSchema = ListingSchema.omit({ details: true }).extend({
+export const ShoppingItemResultSchema = ListingSchema.omit({ details: true, match: true }).extend({
   description: z.string().max(10_000).optional(),
   images: z.array(UrlSchema).max(24).optional(),
   details: z.record(z.string().min(1).max(100), z.string().max(500)).optional(),

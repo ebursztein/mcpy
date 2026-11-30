@@ -5,6 +5,8 @@ import { z } from "zod";
 export const EngineLimitsSchema = z.object({
   /** Upper bound for a single provider attempt. */
   attemptTimeoutMs: z.number().int().min(1_000).max(300_000).default(20_000),
+  /** Upper bound for one decision model: scoring must not hold up the answer it is added to. */
+  decisionTimeoutMs: z.number().int().min(100).max(60_000).default(3_000),
   /** Upper bound for a whole operation, fallbacks and retries included. */
   deadlineMs: z.number().int().min(1_000).max(600_000).default(60_000),
   /** Largest upstream body read. */

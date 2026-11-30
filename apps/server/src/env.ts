@@ -16,6 +16,11 @@ export interface RateLimiterLike {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
+/** The Workers AI binding, as far as mcpy uses it. */
+export interface AiBindingLike {
+  run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
+}
+
 /** Bindings and raw string vars, exactly as Workers provides them. */
 export interface Env {
   /** One KV namespace: the SDK's cache (bulk reads) and the pager's cooldowns (single reads). */
@@ -32,6 +37,8 @@ export interface Env {
   LOADER?: WorkerLoaderLike;
   /** Browser Rendering: enables the cloudflare_browser page provider with no API token. */
   BROWSER?: BrowserBindingLike;
+  /** Workers AI: enables the decision models. */
+  AI?: AiBindingLike;
   [key: string]: unknown;
 }
 
@@ -117,6 +124,9 @@ export const EnvSchema = z.object({
   CRYPTO_PROVIDERS: csv(ProviderIdSchema, [ProviderId.CoinMetrics, ProviderId.Kaspa, ProviderId.Dash, ProviderId.Mempool, ProviderId.CoinGecko, ProviderId.MiningPoolStats]),
   /** Stock sources, asked in order: a later one only for what earlier ones did not answer (quotes and history), or alone (fundamentals). */
   STOCK_PROVIDERS: csv(ProviderIdSchema, [ProviderId.Yahoo, ProviderId.Nasdaq, ProviderId.AlphaVantage, ProviderId.Edgar]),
+
+  /** Decision models, tried in order; they need the AI binding. */
+  DECISION_PROVIDERS: csv(ProviderIdSchema, [ProviderId.Clef, ProviderId.ClefFlash]),
 
   // Limits
   ATTEMPT_TIMEOUT_MS: intVar(1_000, 300_000, 20_000),

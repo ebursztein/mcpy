@@ -1,0 +1,144 @@
+{
+ "href": "https://api.ebay.com/buy/browse/v1/item_summary/search?q=PS5+Pro&limit=60&category_ids=139971&filter=price%3A%5B300..1000%5D%2CpriceCurrency%3AUSD%2CbuyingOptions%3A%7BFIXED_PRICE%7CBEST_OFFER%7D&sort=price&offset=0",
+ "total": 28,
+ "itemSummaries": [
+  {
+   "legacyItemId": "376336336813",
+   "title": "New PS5 Playstation Disc Drive For Digital Edition Slim And PS5 Pro Consoles",
+   "price": {
+    "value": "300.00",
+    "currency": "USD"
+   },
+   "buyingOptions": [
+    "FIXED_PRICE",
+    "BEST_OFFER"
+   ],
+   "conditionId": "7000",
+   "condition": "For parts or not working",
+   "itemCreationDate": "2025-06-15T06:32:45.000Z",
+   "itemLocation": {
+    "country": "US"
+   }
+  },
+  {
+   "legacyItemId": "225662494672",
+   "title": "Sony PlayStation 4 PS4 Pro comes with 2 controllers a charger and 5 games",
+   "price": {
+    "value": "350.00",
+    "currency": "USD"
+   },
+   "buyingOptions": [
+    "FIXED_PRICE",
+    "BEST_OFFER"
+   ],
+   "conditionId": "3000",
+   "condition": "Used",
+   "itemCreationDate": "2023-07-09T16:41:54.000Z",
+   "itemLocation": {
+    "country": "US"
+   }
+  },
+  {
+   "legacyItemId": "374726553323",
+   "title": "Sony PlayStation 4 Pro 1TB Console-Black. Comes With Gta5, Nfs Heat, Guitarhero",
+   "price": {
+    "value": "350.00",
+    "currency": "USD"
+   },
+   "buyingOptions": [
+    "FIXED_PRICE"
+   ],
+   "conditionId": "3000",
+   "condition": "Used",
+   "itemCreationDate": "2023-05-30T07:26:12.000Z",
+   "itemLocation": {
+    "country": "US"
+   }
+  },
+  {
+   "legacyItemId": "318843743460",
+   "title": "PS5 DualSense & PS5 Pro Cover Wolverine Battle Yellow Limited Set SONY Japan",
+   "price": {
+    "value": "340.00",
+    "currency": "USD"
+   },
+   "buyingOptions": [
+    "FIXED_PRICE"
+   ],
+   "conditionId": "1000",
+   "condition": "New",
+   "itemCreationDate": "2026-09-08T14:01:35.000Z",
+   "itemLocation": {
+    "country": "JP"
+   }
+  },
+  {
+   "legacyItemId": "800967386964",
+   "title": "PlayStation 5 Digital Edition White W/ 2 Controllers & 2TB Samsung 980 Pro Card",
+   "price": {
+    "value": "1200.00",
+    "currency": "USD"
+   },
+   "currentBidPrice": {
+    "value": "850.00",
+    "currency": "USD"
+   },
+   "bidCount": 0,
+   "buyingOptions": [
+    "FIXED_PRICE",
+    "AUCTION"
+   ],
+   "conditionId": "3000",
+   "condition": "Used",
+   "itemEndDate": "2026-12-03T02:00:37.000Z",
+   "itemCreationDate": "2026-11-26T02:00:37.000Z",
+   "itemLocation": {
+    "country": "US"
+   }
+  },
+  {
+   "legacyItemId": "168896661785",
+   "title": "PS5 PlayStation 5 Pro Home Console White/Black w/ DualSense Controller Cables",
+   "currentBidPrice": {
+    "value": "850.00",
+    "currency": "USD"
+   },
+   "bidCount": 0,
+   "buyingOptions": [
+    "AUCTION",
+    "BEST_OFFER"
+   ],
+   "conditionId": "3000",
+   "condition": "Used",
+   "itemEndDate": "2026-12-07T21:12:34.000Z",
+   "itemCreationDate": "2026-11-30T21:12:34.000Z",
+   "itemLocation": {
+    "country": "US"
+   }
+  },
+  {
+   "legacyItemId": "227638505130",
+   "title": "Sony PlayStation 5 Pro Home Console 2TB 4K UHD HDR HDMI CFI-7119 B01X",
+   "price": {
+    "value": "1449.99",
+    "currency": "USD"
+   },
+   "currentBidPrice": {
+    "value": "999.99",
+    "currency": "USD"
+   },
+   "bidCount": 0,
+   "buyingOptions": [
+    "FIXED_PRICE",
+    "AUCTION"
+   ],
+   "conditionId": "1500",
+   "condition": "Open box",
+   "itemEndDate": "2026-12-06T19:27:02.000Z",
+   "itemCreationDate": "2026-11-29T19:27:02.000Z",
+   "itemLocation": {
+    "country": "US"
+   }
+  }
+ ]
+}

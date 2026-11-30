@@ -129,6 +129,8 @@ export function browseParams(sq: SiteQuery, defaults: BrowseDefaults): { params:
   } else {
     applies.game = applies.language = applies.attributes = false;
   }
+  // The aspect counts also tell whether eBay applied the attributes (browse.ts).
   if (sq.facets) params.set("fieldgroups", "MATCHING_ITEMS,ASPECT_REFINEMENTS,CATEGORY_REFINEMENTS");
+  else if (applies.attributes) params.set("fieldgroups", "MATCHING_ITEMS,ASPECT_REFINEMENTS");
   return { params, applies };
 }

@@ -23,7 +23,7 @@ export default defineConfig({
           name: "unit",
           include: [
             "packages/mcpy/test/{unit,contract,regression,structure,perf,shopping}/**/*.test.ts",
-            "apps/server/test/unit/**/*.test.ts",
+            "apps/server/test/{unit,regression}/**/*.test.ts",
           ],
         },
       },

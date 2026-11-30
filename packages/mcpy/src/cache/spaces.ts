@@ -32,6 +32,8 @@ const cacheName = enumOf({
   StockFundamentals: "stock:fundamentals",
   /** A stock source's symbol-to-id list, shared by every call. */
   StockDirectory: "stock:directory",
+  /** A decision model's answers to questions about a state. */
+  Decision: "decision",
   /** The page provider that last served a site. */
   SiteRoute: "route",
   /** A site whose paid page sources all just failed. */
@@ -55,6 +57,7 @@ export const CACHE_VERSIONS: Readonly<Record<CacheName, number>> = {
   [CacheName.StockHistory]: 1,
   [CacheName.StockFundamentals]: 1,
   [CacheName.StockDirectory]: 1,
+  [CacheName.Decision]: 1,
   [CacheName.SiteRoute]: 1,
   [CacheName.PaidFailure]: 1,
 };

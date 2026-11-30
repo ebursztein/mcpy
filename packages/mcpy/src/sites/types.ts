@@ -12,7 +12,7 @@
 
 import type { HttpMethod, PageFormat } from "../enums.js";
 import type { ListingPage, ListingRequest } from "../providers/listing-types.js";
-import type { Country, Currency, Language, SiteFailure } from "../services/common.js";
+import type { Country, Currency, Language, RequestPart, SiteFailure } from "../services/common.js";
 import type { Marketplace } from "../services/shopping/marketplace.js";
 import type { CardCondition, Condition, Facets, Game, ListingFormat, ListingStatus, ShoppingSort } from "../services/shopping/schema.js";
 
@@ -128,7 +128,7 @@ export interface ProductLink {
 }
 
 export type ReadOutcome =
-  | { kind: "results"; rows: RawListing[]; total?: number; products?: ProductLink[]; hasMore?: boolean; nextCursor?: string; facets?: Facets }
+  | { kind: "results"; rows: RawListing[]; total?: number; products?: ProductLink[]; hasMore?: boolean; nextCursor?: string; facets?: Facets; /** Parts the request claimed and the answer shows were not applied. */ unapplied?: RequestPart[] }
   | { kind: "empty" }
   | { kind: "failed"; failure: SiteFailure; detail: string };
 

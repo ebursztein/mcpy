@@ -284,6 +284,20 @@ structured log records with OTel semantic attribute names. Adapters:
 Every record carries `request.id` and `client.name` (the name bound to the API
 key that made the call).
 
+## Decision models
+
+A decision model (`providers/decision-types.ts`) answers typed questions about a state with
+probabilities: yes_no, choice or score, up to 64 at once. Services ask through
+`services/decide.ts`: models in order, 3 s each (`decisionTimeoutMs`), the spending limit applies,
+and the same question is answered from the cache for a week. It throws when no model answered;
+callers that can do without go on without. `providers/workers-ai` runs Cloudflare's Clef on the
+Worker's `AI` binding, with clef_flash when clef is slow or busy.
+
+`shopping_search` is its first user (`services/shopping/match.ts`): each row gets `match`, and
+`match_status` says whether they all did. Rows are never dropped unless the caller sets
+`min_match`, and only `sort: relevance` is reordered. The model sees title, price and condition,
+never the seller, and judges what the seller states, not whether an item is genuine.
+
 ## Clients and auth
 
 `MCPY_CLIENTS` maps names to keys (`name:key[:admin]`; keys may contain ":").
@@ -325,7 +339,7 @@ spend per cap. The pages live elsewhere: the maintainers' dashboard (dash.ly.tl,
 its own repository, behind Cloudflare Access) reads this route and
 `/v1/usage/log` over a service binding with an admin key. This server serves
 no pages and no static assets (removed 2026-11-25), and the lytl deployment
-answers on tools.ly.tl only (`workers_dev` and `preview_urls` off). Page
+answers on omnitoolkit.app and tools.ly.tl only (`workers_dev` and `preview_urls` off). Page
 attempt spans also carry the target host, so telemetry has cost per domain too.
 
 Owner alerts: the call context can also carry an `onQuota` sink. The chain
