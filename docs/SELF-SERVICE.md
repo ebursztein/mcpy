@@ -29,7 +29,8 @@ Run from `apps/server`.
 4. **Who is admin.** `ADMIN_ACCOUNTS=github:<your numeric id>` (a var; the id is in
    `https://api.github.com/users/<login>`). It is a provider's account id, never an email.
 5. **What a new person gets.** `USER_TOOLS` (unset: every tool), `PERSON_DAILY_BUDGET_USD` (0.25 a day
-   each) and `SIGNED_IN_DAILY_BUDGET_USD` (5 a day for all of them together; admins are not under it).
+   each) and `SIGNED_IN_DAILY_BUDGET_USD` (5 a day shared by everyone on that default; admins and people whose
+   budget you set are outside it).
 6. **Deploy**: `npm run deploy -- --env lytl` from the repo root.
 
 Then check: sign in, see People in the menu (you are admin), make a key and call `/v1/usage` with it,
@@ -43,7 +44,7 @@ tables are missing, sign-in and people's credentials fail; `MCPY_CLIENTS` keys n
 - A first sign-in and a budget request each send a Pushover alert (when Pushover is set up). Requests are
   answered on the People page; approving one sets the person's daily budget.
 - **Block** stops a person's keys, apps and pages at once. Nothing is deleted.
-- The shared ceiling pages once when it runs low and once when it is reached; one person reaching their own
+- The shared ceiling pages once when it runs low and once when it stops someone; one person reaching their own
   cap does not page.
 
 ## A new Better Auth version

@@ -9,13 +9,11 @@ import { createAuth } from "../../src/accounts/auth.js";
 import { accountsConfig, signInProviders } from "../../src/accounts/config.js";
 import { randomId } from "../../src/accounts/hash.js";
 import { appLabel } from "../../src/accounts/resolve.js";
-import { personSpendLimit, SIGNED_IN_BUDGET } from "../../src/accounts/spending.js";
-import { spentToday } from "../../src/budget.js";
 import { parseClients } from "../../src/clients.js";
 import { loadEnv, type Env } from "../../src/env.js";
-import { ALICE, OWNER, signedIn, siteEnv, stubGithub } from "./accounts-harness.js";
+import { ALICE, signedIn, siteEnv, stubGithub } from "./accounts-harness.js";
 import { accountsDb, MIGRATIONS } from "./d1.js";
-import { budgetNamespace, call, makeEnv } from "./harness.js";
+import { call, makeEnv } from "./harness.js";
 
 afterEach(() => void vi.unstubAllGlobals());
 
@@ -40,47 +38,6 @@ describe("migrations", () => {
     const { sqlite } = env.ACCOUNTS as unknown as ReturnType<typeof accountsDb>;
     sqlite.exec("PRAGMA foreign_keys = ON; DELETE FROM user");
     for (const table of ["person", "api_key", "top_up", "account", "session"]) expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
-  });
-});
-
-describe("what signed-in people may spend", () => {
-  it("stops a person at their cap and leaves others", async () => {
-    const ns = budgetNamespace();
-    const alice = personSpendLimit(ns, { name: "u-aaaaaaaa", capUsd: 0.25, ceilingUsd: 5 });
-    const bob = personSpendLimit(ns, { name: "u-bbbbbbbb", capUsd: 0.25, ceilingUsd: 5 });
-    await alice.record(0.3);
-    expect([await alice.allows(), await bob.allows()]).toEqual([false, true]);
-  });
-
-  it("stops everyone at the ceiling but an admin, and counts each spend once", async () => {
-    const ns = budgetNamespace();
-    const people = Array.from({ length: 30 }, (_, i) => personSpendLimit(ns, { name: `u-0000000${i}`, capUsd: 0.25, ceilingUsd: 5 }));
-    for (const p of people) if (await p.allows()) await p.record(0.2);
-    expect(await spentToday(ns, SIGNED_IN_BUDGET)).toBeCloseTo(5, 5);
-    expect(await people[29]!.allows()).toBe(false);
-    expect(await personSpendLimit(ns, { name: "u-owner000", capUsd: 1 }).allows()).toBe(true);
-  });
-
-  it("spends nothing paid when there is nowhere to count it", async () => {
-    expect(await personSpendLimit(undefined, { name: "u-aaaaaaaa", capUsd: 10 }).allows()).toBe(false);
-  });
-
-  it("shows paid sources paused for everyone at the ceiling, except to an admin", async () => {
-    stubGithub();
-    const env = siteEnv();
-    const [alice, owner] = [await signedIn(env, ALICE), await signedIn(env, OWNER)];
-    await personSpendLimit(env.BUDGET, { name: "u-someone0", capUsd: 9, ceilingUsd: 5 }).record(5);
-    const paused = async (who: typeof alice) => (await who.json<{ budget: { everyone_paused: boolean } }>("/api/site/me")).body.budget.everyone_paused;
-    expect([await paused(alice), await paused(owner)]).toEqual([true, false]);
-  });
-
-  it("is in the budget headers a person's key gets", async () => {
-    stubGithub();
-    const env = siteEnv({ PERSON_DAILY_BUDGET_USD: "0.5" });
-    const alice = await signedIn(env, ALICE);
-    const { key } = (await alice.json<{ key: string }>("/api/site/keys", { body: { label: "k" } })).body;
-    const response = await call("/v1/search", { env, key });
-    expect(response.headers.get("X-Mcpy-Budget-Limit-Usd") ?? [...response.headers.keys()].filter((h) => /budget/i.test(h)).map((h) => response.headers.get(h)).join()).toContain("0.5");
   });
 });
 

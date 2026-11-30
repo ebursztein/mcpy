@@ -3,19 +3,20 @@
 import { Hono } from "hono";
 import { ErrorCode, McpyError } from "mcpy";
 import { createKey, listKeys, NewKeySchema, revokeKey } from "../accounts/keys.js";
-import type { Person } from "../accounts/people.js";
-import { SIGNED_IN_BUDGET } from "../accounts/spending.js";
+import { underCeiling, type Person } from "../accounts/people.js";
+import { LEAST_PAID_USD, SIGNED_IN_BUDGET } from "../accounts/spending.js";
 import { disconnectApp, listApps } from "../accounts/tokens.js";
 import { askTopUp, NewTopUpSchema, topUpsOf } from "../accounts/topups.js";
 import { secondsUntilReset, spentToday } from "../budget.js";
-import { ALL_TOOLS, ClientRole } from "../clients.js";
+import { ALL_TOOLS } from "../clients.js";
 import { fromQuery } from "../query.js";
 import type { AppEnv } from "../http/context.js";
 import { json } from "../rest.js";
 import { AnalyticsInputSchema } from "../usage/analytics.js";
 import { analyticsOf, usageLogFor, whose } from "../usage/api.js";
 import { UsageLogInputSchema } from "../usage/schema.js";
-import { alertOwner, bodyOf, parsed, usageOf, type SiteContext } from "./context.js";
+import { alertOwner } from "../http/owner-alerts.js";
+import { bodyOf, parsed, usageOf, type SiteContext } from "./context.js";
 
 const ViewSchema = AnalyticsInputSchema.extend({ client: UsageLogInputSchema.shape.client });
 
@@ -23,10 +24,9 @@ async function budgetOf(c: SiteContext, person: Person) {
   const { BUDGET: budget } = c.env;
   const now = new Date();
   const resets = { cap_usd: person.capUsd, resets_in_seconds: secondsUntilReset(now) };
-  if (!budget) return { ...resets, spent_usd: 0, everyone_paused: true };
+  if (!budget) return { ...resets, spent_usd: 0, paused: true, everyone_paused: true };
   const [spent, everyone] = await Promise.all([spentToday(budget, person.clientName, now), spentToday(budget, SIGNED_IN_BUDGET, now)]);
-  // Past the ceiling paid sources pause for every signed-in person but the admins.
-  return { ...resets, spent_usd: spent, everyone_paused: person.role !== ClientRole.Admin && everyone >= c.get("config").SIGNED_IN_DAILY_BUDGET_USD };
+  return { ...resets, spent_usd: spent, paused: person.capUsd - spent < LEAST_PAID_USD, everyone_paused: underCeiling(person) && c.get("config").SIGNED_IN_DAILY_BUDGET_USD - everyone < LEAST_PAID_USD };
 }
 
 export const accountRoutes = new Hono<AppEnv>();

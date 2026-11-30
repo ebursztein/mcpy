@@ -27,7 +27,7 @@ export default function AnalyticsPage({ me }: { me: Me }) {
   const [client, setClient] = useState(me.role === "admin" ? asked : "");
   const theme = useTheme();
   const admin = me.role === "admin";
-  const people = useQuery({ queryKey: ["people"], queryFn: api.people, enabled: admin });
+  const people = useQuery({ queryKey: ["people"], queryFn: () => api.people(), enabled: admin });
   const view = useQuery({ queryKey: ["analytics", days, client], queryFn: () => api.analytics({ days, ...(client ? { client } : {}) }), refetchInterval: 60_000 });
   const a = view.data;
   // The colors come from the theme, so the series are rebuilt when it changes.
@@ -66,6 +66,8 @@ export default function AnalyticsPage({ me }: { me: Me }) {
               options={[
                 { label: "My usage", value: "" },
                 { label: "Everyone", value: EVERYONE },
+                // Someone past the list's first page, opened from the People page.
+                ...(client && client !== EVERYONE && !people.data.people.some((p) => p.client === client) && !people.data.configured_clients.includes(client) ? [{ label: client, value: client }] : []),
                 ...people.data.people.filter((p) => p.client !== me.client).map((p) => ({ label: `${p.name || p.email} (${p.client})`, value: p.client })),
                 ...people.data.configured_clients.map((c) => ({ label: `${c} (key)`, value: c })),
               ]}

@@ -55,7 +55,7 @@ export const ClientSchema = z.object({
   tools: z.array(ClientToolSchema).min(1).optional().describe("Undefined: every tool"),
 });
 /** A configured client, or a signed-in person's (then `person` is set and `key` is empty). */
-export type Client = z.infer<typeof ClientSchema> & { person?: { userId: string; capUsd: number } };
+export type Client = z.infer<typeof ClientSchema> & { person?: { userId: string; capUsd: number; underCeiling: boolean } };
 
 /** The identity used when ALLOW_ANONYMOUS is on (local development). */
 export const ANONYMOUS: Client = { name: "anonymous", key: "", role: ClientRole.Admin };

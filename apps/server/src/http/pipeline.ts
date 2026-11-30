@@ -16,7 +16,7 @@ import { capFor, dailySpendLimit } from "../budget.js";
 import { accountsFor } from "../accounts/accounts.js";
 import { resolvePerson } from "../accounts/resolve.js";
 import { personSpendLimit } from "../accounts/spending.js";
-import { ANONYMOUS, ClientRole, clientNames, configuredClients, extractKey, findClient, withinRole, type Client } from "../clients.js";
+import { ANONYMOUS, clientNames, configuredClients, extractKey, findClient, withinRole, type Client } from "../clients.js";
 import { ConfigError, loadEnv } from "../env.js";
 import { sdkFor } from "../mcpy.js";
 import { alertHooks, pagerFor } from "../pager.js";
@@ -27,6 +27,7 @@ import { writeRows, type UsageDeps } from "../usage/api.js";
 import { recordingApi } from "../usage/recorder.js";
 import { Path, workerCtx, type AppEnv } from "./context.js";
 import { mcpHandler } from "./mcp.js";
+import { alertNewcomer } from "./owner-alerts.js";
 import { signInChallenge } from "./oauth.js";
 import { usageCaps } from "./usage-caps.js";
 
@@ -98,6 +99,7 @@ async function clientOf(c: Context<AppEnv>): Promise<Client | undefined> {
   const accounts = accountsFor(c.env, config);
   const found = accounts && (await resolvePerson(accounts, config, key, c.req.path === Path.Mcp));
   if (found) workerCtx(c).waitUntil(found.after().catch((err: unknown) => c.get("base").log(LogLevel.Warn, "account bookkeeping failed", { [Attr.Reason]: String(err) }, c.get("span").context)));
+  if (found?.newcomer) alertNewcomer(c, found.newcomer);
   return found?.client;
 }
 
@@ -128,12 +130,12 @@ export const limited: Middleware = async (c, next) => {
 };
 
 /**
- * A signed-in person's spending: their cap, and the ceiling all of them share (admins aside).
+ * A signed-in person's spending: their cap, and the ceiling those on the default cap share.
  * Only the ceiling pages the owner: a person reaching their own small cap is no news.
  */
-function personLimit(c: Context<AppEnv>, name: string, capUsd: number) {
+function personLimit(c: Context<AppEnv>, name: string, { capUsd, underCeiling }: NonNullable<Client["person"]>) {
   const config = c.get("config");
-  const ceilingUsd = c.get("client").role === ClientRole.Admin ? undefined : config.SIGNED_IN_DAILY_BUDGET_USD;
+  const ceilingUsd = underCeiling ? config.SIGNED_IN_DAILY_BUDGET_USD : undefined;
   const alerts = alertHooks(pagerFor(c.env, config), "signed-in people", ceilingUsd, config.CAP_WARNING_PERCENT, c.get("telemetry"));
   return personSpendLimit(c.env.BUDGET, { name, capUsd, ...(ceilingUsd === undefined ? {} : { ceilingUsd }), ...(alerts.capWatch ? { ceilingWatch: alerts.capWatch } : {}) });
 }
@@ -156,7 +158,7 @@ export const withSdk: Middleware = async (c, next) => {
     transport: c.get("transport"),
     parent: span.context,
     defer: (work: Promise<unknown>) => ctx.waitUntil(work),
-    spendLimit: person ? personLimit(c, client.name, person.capUsd) : cap !== undefined && env.BUDGET ? dailySpendLimit(env.BUDGET, client.name, cap, undefined, alerts.capWatch) : undefined,
+    spendLimit: person ? personLimit(c, client.name, person) : cap !== undefined && env.BUDGET ? dailySpendLimit(env.BUDGET, client.name, cap, undefined, alerts.capWatch) : undefined,
     onQuota: alerts.onQuota,
   };
   // Every call goes to the usage log after the response; a failed write is logged, never seen by the caller.

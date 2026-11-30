@@ -1,32 +1,42 @@
-/** What signed-in people may spend: each their own cap, and all of them one ceiling. */
+/**
+ * What signed-in people may spend: each their own cap, and those on the
+ * default cap one ceiling together. Anyone may sign in, so every paid attempt
+ * is counted before it runs (SpendTake): no burst of calls goes past either.
+ */
 
-import type { SpendLimit } from "mcpy";
-import { dailySpendLimit, type BudgetNamespaceLike, type CapWatch } from "../budget.js";
+import type { SpendTake } from "mcpy";
+import { giveBack, takeSpend, type BudgetNamespaceLike, type CapWatch } from "../budget.js";
 
-/** The budget object all signed-in people share; "@" keeps it clear of every client name. */
+/** The budget object people on the default cap share; "@" keeps it clear of every client name. */
 export const SIGNED_IN_BUDGET = "@signed-in";
 
-const NOTHING: SpendLimit = { allows: async () => false, record: async () => undefined };
-
-/** Within every limit, and counted in each. */
-export function allOf(limits: readonly SpendLimit[]): SpendLimit {
-  return {
-    allows: async () => (await Promise.all(limits.map((l) => l.allows()))).every(Boolean),
-    record: async (usd) => void (await Promise.all(limits.map((l) => l.record(usd)))),
-  };
-}
+/** Less than any paid attempt costs: with no more than this left, paid sources are as good as paused. */
+export const LEAST_PAID_USD = 0.0005;
 
 export interface PersonLimits {
   name: string;
   capUsd: number;
-  /** Undefined: not under the ceiling (an admin). */
+  /** Undefined: not under the ceiling (an admin, or someone whose cap an admin set). */
   ceilingUsd?: number;
   ceilingWatch?: CapWatch;
 }
 
-/** Without a BUDGET binding nothing can be counted, so a signed-in person gets free sources only. */
-export function personSpendLimit(ns: BudgetNamespaceLike | undefined, limits: PersonLimits): SpendLimit {
-  if (!ns) return NOTHING;
-  const own = dailySpendLimit(ns, limits.name, limits.capUsd);
-  return limits.ceilingUsd === undefined ? own : allOf([own, dailySpendLimit(ns, SIGNED_IN_BUDGET, limits.ceilingUsd, undefined, limits.ceilingWatch)]);
+/** Without a BUDGET binding, or when it cannot answer, nothing is counted, so nothing paid runs: free sources only. */
+export function personSpendLimit(ns: BudgetNamespaceLike | undefined, limits: PersonLimits): SpendTake {
+  return {
+    take: async (usd) => {
+      if (!ns) return false;
+      // One moment for all of it: midnight must not split a take from its giving back.
+      const now = new Date();
+      if (!(await takeSpend(ns, limits.name, usd, limits.capUsd, undefined, now))) return false;
+      if (limits.ceilingUsd === undefined) return true;
+      let within = false;
+      try {
+        within = await takeSpend(ns, SIGNED_IN_BUDGET, usd, limits.ceilingUsd, limits.ceilingWatch, now);
+      } finally {
+        if (!within) await giveBack(ns, limits.name, usd, now);
+      }
+      return within;
+    },
+  };
 }

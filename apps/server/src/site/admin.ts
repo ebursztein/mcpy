@@ -2,14 +2,15 @@
 
 import { Hono } from "hono";
 import { ErrorCode, McpyError } from "mcpy";
-import { changePerson, listPeople, PersonChangeSchema, personByClient, type Person } from "../accounts/people.js";
+import { changePerson, listPeople, PEOPLE_PAGE, PeopleQuerySchema, PersonChangeSchema, personByClient, underCeiling, type Person } from "../accounts/people.js";
 import { SIGNED_IN_BUDGET } from "../accounts/spending.js";
 import { decideTopUp, listTopUps, TopUpDecisionSchema } from "../accounts/topups.js";
 import { spentToday } from "../budget.js";
 import { ALL_TOOLS, ClientRole, clientNames, configuredClients } from "../clients.js";
 import type { AppEnv } from "../http/context.js";
+import { fromQuery } from "../query.js";
 import { json } from "../rest.js";
-import { adminOnly, bodyOf } from "./context.js";
+import { adminOnly, bodyOf, parsed } from "./context.js";
 
 const view = (person: Person, spentUsd: number) => ({
   client: person.clientName,
@@ -23,6 +24,7 @@ const view = (person: Person, spentUsd: number) => ({
   own_cap_usd: person.ownCapUsd ?? null,
   cap_usd: person.capUsd,
   spent_usd: spentUsd,
+  under_ceiling: underCeiling(person),
   blocked: person.blocked,
   created_at: person.createdAt,
   last_seen_at: person.lastSeenAt,
@@ -35,9 +37,11 @@ adminRoutes.get("/people", async (c) => {
   const config = c.get("config");
   const budget = c.env.BUDGET;
   const spent = async (name: string) => (budget ? spentToday(budget, name) : 0);
-  const people = await listPeople(c.get("accounts").db, config);
+  const { people, total } = await listPeople(c.get("accounts").db, config, parsed(PeopleQuerySchema, fromQuery(new URL(c.req.url).searchParams, PeopleQuerySchema)));
   return json({
     people: await Promise.all(people.map(async (p) => view(p, await spent(p.clientName)))),
+    total,
+    page_size: PEOPLE_PAGE,
     everyone: { spent_usd: await spent(SIGNED_IN_BUDGET), cap_usd: config.SIGNED_IN_DAILY_BUDGET_USD },
     default_cap_usd: config.PERSON_DAILY_BUDGET_USD,
     tools: { [ClientRole.User]: config.USER_TOOLS.length ? config.USER_TOOLS : ALL_TOOLS, [ClientRole.Admin]: config.ADMIN_TOOLS.length ? config.ADMIN_TOOLS : ALL_TOOLS },

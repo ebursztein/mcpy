@@ -408,8 +408,11 @@ any other, with a `person` on it.
   on `/api/site` and `/api/auth` only, never on `/v1` or `/mcp`: no other site can spend a person's budget
   through their browser. Changes on `/api/site` also need the site's own `Origin`.
 - **Spending** (`accounts/spending.ts`): each person's cap (theirs, else `PERSON_DAILY_BUDGET_USD`), and one
-  ceiling all of them share (`SIGNED_IN_DAILY_BUDGET_USD`, the `@signed-in` budget object; admins aside),
-  because free accounts are cheap to make. Without the BUDGET binding a person gets free sources only.
+  ceiling shared by everyone on the default cap (`SIGNED_IN_DAILY_BUDGET_USD`, the `@signed-in` budget
+  object), because free accounts are cheap to make. Admins, and people whose cap an admin set, are outside
+  it. Configured clients are trusted, so their cap is checked once and may be overshot by calls in flight
+  (`SpendCheck`); people are not, so each paid attempt is counted before it runs (`SpendTake`), and a burst
+  cannot pass a cap. When the budget cannot answer, a person gets free sources only.
 - **MCP sign-in** (`http/oauth.ts`): a 401 on `/mcp` names the protected-resource metadata, which names the
   authorization server; clients register themselves, and registering grants nothing until a person
   consents. The one scope is `mcp`: apps get no name or email. All of it answers on `SITE_URL`'s host only.

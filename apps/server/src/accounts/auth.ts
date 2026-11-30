@@ -38,6 +38,8 @@ export async function createAuth(database: D1Database, config: AccountsConfig) {
     // Provider tokens are never used after sign-in: keep none of them readable.
     account: { encryptOAuthTokens: true },
     session: { expiresIn: 30 * DAY_SECONDS, updateAge: DAY_SECONDS },
+    // An unverified email could be anyone's: whoever claimed one first would lock its owner out.
+    databaseHooks: { user: { create: { before: async (user) => user.emailVerified } } },
     // Our own limiter guards these routes (http/accounts.ts): Better Auth's would count per isolate.
     rateLimit: { enabled: false },
     telemetry: { enabled: false },

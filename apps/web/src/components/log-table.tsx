@@ -10,12 +10,12 @@ import { NativeSelect } from "@/components/base/select/select-native";
 import { Toggle } from "@/components/base/toggle/toggle";
 import { api, type CallRow } from "../lib/api";
 import { duration, moment, toolLabel, usd } from "../lib/format";
+import { useSettled } from "../lib/settled";
 import { OPERATIONS } from "../lib/tools";
 import { Empty, Failed, Loading, Panel } from "./states";
 
 const PAGE_ROWS = 100;
 const ROW_HEIGHT = 40;
-const FILTER_DELAY_MS = 300;
 const COLUMNS = "grid grid-cols-[8.5rem_8.5rem_7rem_minmax(14rem,1fr)_7rem_5.5rem_5rem] gap-3";
 
 const features = tableFeatures({});
@@ -32,16 +32,6 @@ const columns = helper.columns([
   helper.accessor("duration_ms", { header: "Took", cell: (c) => (c.row.original.cache_hit ? "cache" : duration(c.getValue())) }),
   helper.accessor("cost_usd", { header: "Cost", cell: (c) => (c.getValue() ? usd(c.getValue()) : "free") }),
 ]);
-
-/** `value`, once it has stopped changing. */
-function useSettled(value: string): string {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value.trim()), FILTER_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [value]);
-  return settled;
-}
 
 export function LogTable({ days, client, keys }: { days: number; client?: string; keys: string[] }) {
   const [tool, setTool] = useState("");

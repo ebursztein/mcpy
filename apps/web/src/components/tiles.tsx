@@ -17,14 +17,14 @@ export function BudgetMeter({ budget }: { budget: Me["budget"] }) {
   const share = budget.cap_usd ? Math.min(1, budget.spent_usd / budget.cap_usd) : 1;
   return (
     <div role="meter" aria-label="Today's budget used" aria-valuemin={0} aria-valuemax={budget.cap_usd} aria-valuenow={budget.spent_usd} className="mt-2 h-2 overflow-hidden rounded-full bg-quaternary">
-      <div className={`h-full rounded-full ${share >= 1 ? "bg-error-solid" : share >= 0.8 ? "bg-warning-solid" : "bg-brand-solid"}`} style={{ width: `${share * 100}%` }} />
+      <div className={`h-full rounded-full ${budget.paused ? "bg-error-solid" : share >= 0.8 ? "bg-warning-solid" : "bg-brand-solid"}`} style={{ width: `${share * 100}%` }} />
     </div>
   );
 }
 
 export function budgetNote(budget: Me["budget"]): string {
   if (budget.everyone_paused) return `Paid sources are paused for everyone; back in ${inTime(budget.resets_in_seconds)}`;
-  if (budget.spent_usd >= budget.cap_usd) return `Paid sources are paused; back in ${inTime(budget.resets_in_seconds)}`;
+  if (budget.paused) return `Paid sources are paused; back in ${inTime(budget.resets_in_seconds)}`;
   return `Resets in ${inTime(budget.resets_in_seconds)}`;
 }
 

@@ -90,6 +90,9 @@ export function toPerson(row: unknown, config: PeopleConfig): Person {
   };
 }
 
+/** Whether they share the ceiling: a user on the default cap. A cap an admin set is the admin's own decision. */
+export const underCeiling = (person: Person): boolean => person.role === ClientRole.User && person.ownCapUsd === undefined;
+
 /** The client a person's requests run as; `label` is the key or app they came through. */
 export function clientOfPerson(person: Person, label?: string): Client {
   return {
@@ -98,7 +101,7 @@ export function clientOfPerson(person: Person, label?: string): Client {
     role: person.role,
     ...(label ? { label } : {}),
     ...(person.tools ? { tools: person.tools } : {}),
-    person: { userId: person.userId, capUsd: person.capUsd },
+    person: { userId: person.userId, capUsd: person.capUsd, underCeiling: underCeiling(person) },
   };
 }
 
@@ -127,9 +130,23 @@ export async function markSeen(db: D1Database, person: Person, now = Date.now())
   await db.prepare("UPDATE person SET last_seen_at = ? WHERE user_id = ?").bind(now, person.userId).run();
 }
 
-export async function listPeople(db: D1Database, config: PeopleConfig): Promise<Person[]> {
-  const { results } = await db.prepare(`SELECT ${PERSON_COLUMNS} FROM ${PERSON_JOIN} ORDER BY p.last_seen_at DESC LIMIT 1000`).all();
-  return results.map((r) => toPerson(r, config));
+/** People per page of the admin list: each costs a budget read, and a request may make only so many. */
+export const PEOPLE_PAGE = 50;
+
+export const PeopleQuerySchema = z.strictObject({
+  page: z.number().int().min(1).max(10_000).default(1),
+  search: z.string().trim().max(100).optional().describe("Part of a name, email or client name"),
+});
+
+/** One page of people, last seen first. */
+export async function listPeople(db: D1Database, config: PeopleConfig, { page, search }: z.output<typeof PeopleQuerySchema>): Promise<{ people: Person[]; total: number }> {
+  const like = `%${(search ?? "").replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const where = "WHERE u.name LIKE ?1 ESCAPE '\\' OR u.email LIKE ?1 ESCAPE '\\' OR p.client_name LIKE ?1 ESCAPE '\\'";
+  const [rows, count] = await Promise.all([
+    db.prepare(`SELECT ${PERSON_COLUMNS} FROM ${PERSON_JOIN} ${where} ORDER BY p.last_seen_at DESC, p.user_id LIMIT ?2 OFFSET ?3`).bind(like, PEOPLE_PAGE, (page - 1) * PEOPLE_PAGE).all(),
+    db.prepare(`SELECT COUNT(*) AS n FROM ${PERSON_JOIN} ${where}`).bind(like).first<number>("n"),
+  ]);
+  return { people: rows.results.map((r) => toPerson(r, config)), total: count ?? 0 };
 }
 
 export async function personByClient(db: D1Database, clientName: string, config: PeopleConfig): Promise<Person | undefined> {

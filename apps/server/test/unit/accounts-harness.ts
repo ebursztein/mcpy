@@ -10,6 +10,8 @@ export interface FakePerson {
   id: number;
   login: string;
   email: string;
+  /** GitHub has not verified the email. */
+  unverified?: boolean;
 }
 export const ALICE: FakePerson = { id: 101, login: "alice", email: "alice@example.org" };
 export const OWNER: FakePerson = { id: 7, login: "owner", email: "owner@example.org" };
@@ -40,7 +42,7 @@ export function stubGithub(people: FakePerson[] = [ALICE, OWNER], rest: (url: st
       if (request.url === "https://github.com/login/oauth/access_token") return Response.json({ access_token: new URLSearchParams(body).get("code"), token_type: "bearer", scope: "read:user,user:email" });
       const who = people.find((p) => request.headers.get("authorization")?.endsWith(`code-${p.login}`));
       if (who && request.url === "https://api.github.com/user") return Response.json({ id: who.id, login: who.login, name: who.login, email: who.email, avatar_url: "https://avatars.example.org/a.png" });
-      if (who && request.url === "https://api.github.com/user/emails") return Response.json([{ email: who.email, primary: true, verified: true, visibility: "public" }]);
+      if (who && request.url === "https://api.github.com/user/emails") return Response.json([{ email: who.email, primary: true, verified: !who.unverified, visibility: "public" }]);
       return rest(request.url, init);
     }),
   );

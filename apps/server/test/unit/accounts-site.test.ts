@@ -46,6 +46,16 @@ describe("signing in", () => {
     expect(pushes[0]!.body).toContain("github:101");
   });
 
+  // Review 2026-11-30: an unverified account could take an email first and lock its owner out.
+  it("creates no one from an unverified email, and leaves the email to its owner", async () => {
+    const squatter = { ...ALICE, id: 666, login: "squatter", unverified: true };
+    stubGithub([squatter, ALICE]);
+    const env = siteEnv();
+    const refused = await new Browser(env).signIn(squatter);
+    expect(refused.headers.get("Location")).toContain("error=");
+    expect((await (await signedIn(env, ALICE)).json<Me>("/api/site/me")).status).toBe(200);
+  });
+
   it("offers only the providers with credentials, to anyone", async () => {
     expect(await new Browser(siteEnv()).json("/api/site/config")).toEqual({ status: 200, body: { providers: ["github"] } });
   });
@@ -182,6 +192,22 @@ describe("top-ups and the admin page", () => {
     const second = (await owner.json<{ topups: { id: string }[] }>("/api/site/admin/topups")).body.topups[0]!.id;
     await owner.json(`/api/site/admin/topups/${second}`, { body: { status: "refused" } });
     expect((await alice.json<Me>("/api/site/me")).body.budget.cap_usd).toBe(2);
+  });
+
+  // Review 2026-11-30: the list read one budget per person, for up to 1,000 people.
+  it("lists people a page at a time, and finds them by name, email or client", async () => {
+    const crowd = Array.from({ length: 55 }, (_, i) => ({ id: 1_000 + i, login: `p_${i}`, email: `p${i}@example.org` }));
+    stubGithub([...crowd, OWNER]);
+    const env = siteEnv();
+    for (const p of crowd) await (await signedIn(env, p)).json("/api/site/me");
+    const owner = await signedIn(env, OWNER);
+    const list = async (q: string) => (await owner.json<{ people: { email: string }[]; total: number }>(`/api/site/admin/people${q}`)).body;
+    const [one, two] = [await list(""), await list("?page=2")];
+    expect([one.people.length, two.people.length, one.total]).toEqual([50, 6, 56]);
+    expect(new Set([...one.people, ...two.people].map((p) => p.email)).size).toBe(56);
+    expect((await list("?search=P54@")).people.map((p) => p.email)).toEqual(["p54@example.org"]);
+    // "_" is a letter here, not a wildcard.
+    expect((await list("?search=p_5")).total).toBe(6);
   });
 
   it("changes a person's cap, tools and role, and blocks them at once", async () => {

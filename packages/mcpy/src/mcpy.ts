@@ -180,7 +180,7 @@ export class Mcpy implements McpyApi {
     const span = telemetry.startSpan(SpanName.Operation, {}, this.context.parent);
     const reads = new CacheReads();
     const meter = new SpendMeter(this.context.spendLimit, (err) =>
-      telemetry.log(LogLevel.Error, "spending limit unavailable, allowing paid sources", { [Attr.Reason]: err instanceof Error ? err.message : String(err) }, span.context),
+      telemetry.log(LogLevel.Error, "spending limit unavailable", { [Attr.Reason]: err instanceof Error ? err.message : String(err) }, span.context),
     );
     try {
       const parsed = schema.safeParse(raw);
@@ -246,7 +246,8 @@ export class Mcpy implements McpyApi {
   /** Report what the operation spent to the caller's limit, off the request path when possible. */
   private async recordSpend(meter: SpendMeter, telemetry: Telemetry, parent: SpanContext): Promise<void> {
     const limit = this.context.spendLimit;
-    if (!limit || meter.spentUsd <= 0) return;
+    // A taken limit already counted every attempt.
+    if (!limit || "take" in limit || meter.spentUsd <= 0) return;
     const write = limit.record(meter.spentUsd).catch((err: unknown) => {
       telemetry.log(LogLevel.Error, "could not record spending", { [Attr.CostUsd]: meter.spentUsd, [Attr.Reason]: err instanceof Error ? err.message : String(err) }, parent);
     });

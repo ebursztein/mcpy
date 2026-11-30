@@ -8,7 +8,7 @@ export interface Me {
   accounts: string[];
   role: "user" | "admin";
   tools: string[];
-  budget: { cap_usd: number; spent_usd: number; resets_in_seconds: number; everyone_paused: boolean };
+  budget: { cap_usd: number; spent_usd: number; resets_in_seconds: number; paused: boolean; everyone_paused: boolean };
   mcp_url: string;
 }
 
@@ -92,12 +92,15 @@ export interface AdminPerson {
   own_cap_usd: number | null;
   cap_usd: number;
   spent_usd: number;
+  under_ceiling: boolean;
   blocked: boolean;
   created_at: number;
   last_seen_at: number;
 }
 export interface People {
   people: AdminPerson[];
+  total: number;
+  page_size: number;
   everyone: { spent_usd: number; cap_usd: number };
   default_cap_usd: number;
   tools: Record<"user" | "admin", string[]>;
@@ -140,7 +143,7 @@ export const api = {
   disconnect: (id: string) => call<unknown>(`/api/site/apps/${encodeURIComponent(id)}`, "DELETE"),
   topups: () => call<{ topups: TopUp[] }>("/api/site/topups", "GET"),
   askTopUp: (budget_usd: number, note: string) => call<unknown>("/api/site/topups", "POST", { budget_usd, note }),
-  people: () => call<People>("/api/site/admin/people", "GET"),
+  people: (q: { page?: number; search?: string } = {}) => call<People>(`/api/site/admin/people${query(q)}`, "GET"),
   changePerson: (client: string, change: { role?: string; tools?: string[] | null; cap_usd?: number | null; blocked?: boolean }) => call<unknown>(`/api/site/admin/people/${encodeURIComponent(client)}`, "PATCH", change),
   allTopUps: () => call<{ topups: TopUp[] }>("/api/site/admin/topups", "GET"),
   decideTopUp: (id: string, status: "approved" | "refused", budget_usd?: number) => call<unknown>(`/api/site/admin/topups/${encodeURIComponent(id)}`, "POST", { status, ...(budget_usd === undefined ? {} : { budget_usd }) }),

@@ -112,8 +112,19 @@ export function rowsFor(
 /** A spend limit that also counts what one call spends. */
 function counting(limit: SpendLimit | undefined): SpendLimit & { spent: () => number } {
   let spent = 0;
+  const counter = { spent: () => spent };
+  if (limit && "take" in limit) {
+    return {
+      ...counter,
+      take: async (usd) => {
+        const taken = await limit.take(usd);
+        if (taken) spent += usd;
+        return taken;
+      },
+    };
+  }
   return {
-    spent: () => spent,
+    ...counter,
     allows: () => (limit ? limit.allows() : Promise.resolve(true)),
     record: (usd) => {
       spent += usd;

@@ -5,7 +5,7 @@ import type { ServerEnv } from "../env.js";
 import type { Accounts } from "./accounts.js";
 import { ACCESS_TOKEN_PREFIX, mcpResource } from "./config.js";
 import { KEY_PREFIX, personOfKey } from "./keys.js";
-import { clientOfPerson, markSeen } from "./people.js";
+import { clientOfPerson, markSeen, type Person } from "./people.js";
 import { personOfToken } from "./tokens.js";
 
 const MAX_CREDENTIAL_CHARS = 200;
@@ -18,6 +18,8 @@ export function appLabel(name: string): string {
 
 export interface Resolved {
   client: Client;
+  /** The person, when this is the first time they are seen. */
+  newcomer?: Person;
   /** Bookkeeping (last used, last seen) for after the response. */
   after: () => Promise<void>;
 }
@@ -34,7 +36,7 @@ export async function resolvePerson(accounts: Accounts, config: ServerEnv, crede
   if (isMcp && credential.startsWith(ACCESS_TOKEN_PREFIX)) {
     const found = await personOfToken(db, credential, mcpResource(accounts.config.siteUrl), config);
     if (!found || found.person.blocked) return undefined;
-    return { client: clientOfPerson(found.person, appLabel(found.app)), after: () => markSeen(db, found.person) };
+    return { client: clientOfPerson(found.person, appLabel(found.app)), ...(found.isNew ? { newcomer: found.person } : {}), after: () => markSeen(db, found.person) };
   }
   return undefined;
 }

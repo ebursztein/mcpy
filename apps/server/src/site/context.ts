@@ -13,11 +13,10 @@ import { Attr } from "mcpy/telemetry";
 import type { z } from "zod";
 import { accountsFor } from "../accounts/accounts.js";
 import { clientOfPerson, markSeen, personOf } from "../accounts/people.js";
-import { pageSafely, PushPriority, type Push } from "../alerts.js";
 import { clientNames, configuredClients, ClientRole } from "../clients.js";
 import { workerCtx, type AppEnv } from "../http/context.js";
+import { alertNewcomer } from "../http/owner-alerts.js";
 import { usageCaps } from "../http/usage-caps.js";
-import { pagerFor } from "../pager.js";
 import { errorResponse } from "../rest.js";
 import type { UsageDeps } from "../usage/api.js";
 
@@ -40,19 +39,13 @@ export const sameOrigin: SiteMiddleware = async (c, next) => {
   await next();
 };
 
-/** Alert the owner after the response; without a pager, nothing. */
-export function alertOwner(c: SiteContext, push: Omit<Push, "priority">): void {
-  const pager = pagerFor(c.env, c.get("config"));
-  if (pager) workerCtx(c).waitUntil(pageSafely(() => pager.send({ ...push, priority: PushPriority.Normal }), c.get("base")));
-}
-
 export const signedIn: SiteMiddleware = async (c, next) => {
   const { db, auth } = c.get("accounts");
   const { headers, response } = await (await auth()).api.getSession({ headers: c.req.raw.headers, returnHeaders: true });
   if (!response) return refuse(ErrorCode.Unauthorized, "not signed in");
   const config = c.get("config");
   const { person, isNew } = await personOf(db, response.user.id, config);
-  if (isNew) alertOwner(c, { title: "Omni Toolkit: someone new signed in", message: `${person.name} <${person.email}> signed in (${person.accounts.join(", ")}) as ${person.clientName}, capped at $${person.capUsd.toFixed(2)} a day.` });
+  if (isNew) alertNewcomer(c, person);
   if (person.blocked) return refuse(ErrorCode.Forbidden, "this account is blocked");
   c.set("person", person);
   c.set("client", clientOfPerson(person));

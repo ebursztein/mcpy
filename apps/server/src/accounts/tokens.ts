@@ -15,7 +15,7 @@ const jsonList = z
   .transform((v) => (v === null ? undefined : z.array(z.string()).parse(JSON.parse(v))));
 const FoundTokenSchema = z.object({ token_user: z.string(), app: z.string().nullable(), token_scopes: jsonList, token_resources: jsonList, user_id: z.string().nullable() });
 
-export async function personOfToken(db: D1Database, token: string, resource: string, config: PeopleConfig, now = Date.now()): Promise<{ person: Person; app: string } | undefined> {
+export async function personOfToken(db: D1Database, token: string, resource: string, config: PeopleConfig, now = Date.now()): Promise<{ person: Person; isNew: boolean; app: string } | undefined> {
   const row = await db
     .prepare(
       `SELECT t.userId AS token_user, c.name AS app, t.scopes AS token_scopes, t.resources AS token_resources, ${PERSON_COLUMNS}
@@ -33,8 +33,9 @@ export async function personOfToken(db: D1Database, token: string, resource: str
   if (!found.token_scopes?.includes(MCP_SCOPE)) return undefined;
   // A client that named no resource gets a token for the only one there is.
   if (found.token_resources?.length && !found.token_resources.includes(resource)) return undefined;
-  const person = found.user_id === null ? (await personOf(db, found.token_user, config, now)).person : toPerson(row, config);
-  return { person, app: found.app ?? "app" };
+  // Their first sign-in may have been the app's: no page of ours has seen them yet.
+  const { person, isNew } = found.user_id === null ? await personOf(db, found.token_user, config, now) : { person: toPerson(row, config), isNew: false };
+  return { person, isNew, app: found.app ?? "app" };
 }
 
 const AppSchema = z.object({ client_id: z.string(), name: z.string().nullable(), connected_at: z.string(), last_token_at: z.string().nullable() });
