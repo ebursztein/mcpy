@@ -83,7 +83,7 @@
           { "name": "USAGE", "class_name": "UsageLog" }
         ]
       },
-      "d1_databases": [{ "binding": "ACCOUNTS", "database_name": "mcpy-lytl-accounts", "migrations_dir": "migrations" }],
+      "d1_databases": [{ "binding": "ACCOUNTS", "database_name": "mcpy-lytl-accounts", "database_id": "7dd11da9-d1a7-4626-8656-699187f7b564", "migrations_dir": "migrations" }],
       "worker_loaders": [{ "binding": "LOADER" }],
       "browser": { "binding": "BROWSER" },
       "vars": {
