@@ -83,11 +83,18 @@ export class Browser {
   }
 }
 
-export async function signedIn(env: Env, who: FakePerson): Promise<Browser> {
+export async function signedIn(env: Env, who: FakePerson, approve = true): Promise<Browser> {
   const browser = new Browser(env);
   const back = await browser.signIn(who);
   if (back.status !== 302) throw new Error(`sign-in answered ${back.status}: ${await back.text()}`);
+  if (approve) await approveNow(env, browser);
   return browser;
+}
+
+/** As if an admin had approved whoever the browser is signed in as. */
+export async function approveNow(env: Env, browser: Browser): Promise<void> {
+  const { client } = (await browser.json<{ client: string }>("/api/site/me")).body;
+  await env.ACCOUNTS!.prepare("UPDATE person SET approved_at = 1 WHERE client_name = ?").bind(client).run();
 }
 
 export const pkce = () => {

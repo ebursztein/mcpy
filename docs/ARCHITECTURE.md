@@ -399,14 +399,21 @@ any other, with a `person` on it.
   clients. Loaded on the first sign-in request of an isolate, so tool calls never pay for it.
 - **What they may do** is ours (`accounts/people.ts`): role, tools, cap. A person is named `u-` and 8
   characters in usage and telemetry, never their email; `MCPY_CLIENTS` may not use the form. They are
-  created when first seen. `ADMIN_ACCOUNTS` names admins by provider account id and is read on every
+  created when first seen, and wait: until an admin approves them, with a budget and tools, they can
+  sign in and nothing else (403 "waiting for approval"). `ADMIN_ACCOUNTS` names admins by provider account id and is read on every
   request. A person's tools never reach past their role's.
-- **Credentials**, resolved after `MCPY_CLIENTS` (which never reads the database): an API key (`otk_`,
-  ours, stored as a SHA-256, works on `/v1` and `/mcp`) or an OAuth access token (`ota_`, opaque, `/mcp`
-  only, checked against its expiry, its resource, its app and the person's standing consent on every
-  call). So revoking, disconnecting and blocking take effect on the next request. A session cookie works
-  on `/api/site` and `/api/auth` only, never on `/v1` or `/mcp`: no other site can spend a person's budget
+- **Credentials** (`accounts/resolve.ts`): an API key (stored as a SHA-256, works on `/v1` and `/mcp`) or an
+  OAuth access token (`ota_`, opaque, `/mcp` only, checked against its expiry, its resource, its app and the
+  person's standing consent on every call). So revoking, disconnecting and blocking take effect on the next
+  request. `MCPY_CLIENTS` is asked when no account knows the key, and when the database cannot answer. A key
+  may have its own daily cap and tools, and acts as an admin only when made for it. A session cookie works on
+  `/api/site` and `/api/auth` only, never on `/v1` or `/mcp`: no other site can spend a person's budget
   through their browser. Changes on `/api/site` also need the site's own `Origin`.
+- **Moving the server's keys** (`accounts/move-keys.ts`): an admin moves every `MCPY_CLIENTS` key into their
+  account, same value, cap, role and tools, with its usage filed under `client` or `client-label`. The
+  admin's own cap grows by the moved caps. The secret may keep the keys, as the fallback for a database
+  outage; a revoked moved key is remembered, so the secret cannot let it back in. An admin's keys each have
+  their own rate limit, and their caps page the owner, as configured clients' do.
 - **Spending** (`accounts/spending.ts`): each person's cap (theirs, else `PERSON_DAILY_BUDGET_USD`), and one
   ceiling shared by everyone on the default cap (`SIGNED_IN_DAILY_BUDGET_USD`, the `@signed-in` budget
   object), because free accounts are cheap to make. Admins, and people whose cap an admin set, are outside

@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../../src/env.js";
-import { ALICE, Browser, OWNER, pkce, signedIn, siteEnv, stubGithub } from "./accounts-harness.js";
+import { ALICE, approveNow, Browser, OWNER, pkce, signedIn, siteEnv, stubGithub } from "./accounts-harness.js";
 import { BASE, call, INITIALIZE, rpc } from "./harness.js";
 
 const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
@@ -109,7 +109,11 @@ describe("an MCP client signing a person in", () => {
     const answer = await browser.json<{ url: string }>("/api/auth/oauth2/consent", { body: { accept: true, oauth_query: consent.search.slice(1) } });
     const code = new URL(answer.body.url).searchParams.get("code")!;
     const { body } = await token(env, { grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier, resource: RESOURCE });
-    // Never on the website: the token itself creates the person.
+    // Never on the website: the token itself creates the person, who then waits like anyone.
+    const waiting = await rpc("tools/list", {}, { env, key: body.access_token });
+    expect(waiting.response.status).toBe(403);
+    expect(JSON.stringify(waiting.message)).toContain("waiting for approval");
+    await approveNow(env, browser);
     expect((await rpc("tools/list", {}, { env, key: body.access_token })).response.status).toBe(200);
   });
 
@@ -117,9 +121,9 @@ describe("an MCP client signing a person in", () => {
   it("alerts the owner to someone first seen through an app, once", async () => {
     const sent = stubGithub([ALICE], () => Response.json({ status: 1 }));
     const env = siteEnv({ PUSHOVER_TOKEN: "t", PUSHOVER_USER: "u" });
-    const { tokens } = await connect(env, await signedIn(env, ALICE));
-    for (let i = 0; i < 2; i++) expect((await rpc("tools/list", {}, { env, key: tokens.access_token })).response.status).toBe(200);
-    expect(sent.filter((s) => s.url.includes("pushover") && s.body.includes("new signed in"))).toHaveLength(1);
+    const { tokens } = await connect(env, await signedIn(env, ALICE, false));
+    for (let i = 0; i < 2; i++) expect((await rpc("tools/list", {}, { env, key: tokens.access_token })).response.status).toBe(403);
+    expect(sent.filter((s) => s.url.includes("pushover") && s.body.includes("wants in"))).toHaveLength(1);
   });
 
   it("refreshes, and the new token works", async () => {

@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { BrowserBindingLike } from "./browser.js";
 import type { BudgetNamespaceLike } from "./budget.js";
 import { AccountsVars } from "./accounts/config.js";
+import type { EmailBinding } from "./accounts/email.js";
 import { ClientToolSchema } from "./clients.js";
 import { boolVar, csv, intVar, secret, usd } from "./env-vars.js";
 import type { WorkerLoaderLike } from "./scripts.js";
@@ -33,6 +34,8 @@ export interface Env {
   USAGE?: BudgetNamespaceLike;
   /** Signed-in people: accounts, sessions, keys (accounts/); without it there is no sign-in. */
   ACCOUNTS?: D1Database;
+  /** Sends people email (accounts/email.ts); without it none is sent. */
+  EMAIL?: EmailBinding;
   /** The website's built pages (apps/web); without it the server serves none. */
   ASSETS?: { fetch(request: Request): Promise<Response> };
   /** Runs fetch scripts; without it, fetch rejects `script`. */

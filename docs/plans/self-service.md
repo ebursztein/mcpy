@@ -9,8 +9,9 @@ Built differently from the plan below, on purpose:
   lookup, where the plugin writes to the database on every call and rate-limits by default, and the admin
   plugin adds impersonation and password routes nobody needs.
 - **Sessions never authenticate `/v1` or `/mcp`**; the website has its own `/api/site` routes.
-- **`MCPY_CLIENTS` is checked first**, so the owner's keys do not depend on the database.
 - **OAuth tokens are opaque**, looked up on each call, so disconnecting an app works at once.
+- **New people wait for approval** (decided 2026-11-30), and the owner's `MCPY_CLIENTS` keys move into the
+  owner's account, so **accounts are now asked before `MCPY_CLIENTS`**, which is the fallback.
 - **A top-up asks for a new daily budget**; approving it sets the person's cap.
 - **Plain Vite**, served as Worker assets, rather than `@cloudflare/vite-plugin`.
 - **Open questions, as built** (both are vars): the ceiling is $5; a new person has every tool in `USER_TOOLS`.

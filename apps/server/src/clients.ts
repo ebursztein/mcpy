@@ -54,8 +54,17 @@ export const ClientSchema = z.object({
   role: ClientRoleSchema.default(ClientRole.User),
   tools: z.array(ClientToolSchema).min(1).optional().describe("Undefined: every tool"),
 });
+/** The signed-in person a client is, and the key they came with. */
+export interface SignedIn {
+  userId: string;
+  capUsd: number;
+  underCeiling: boolean;
+  /** An admin: their keys are the server's own apps. */
+  ownsServer: boolean;
+  key?: { id: string; capUsd?: number };
+}
 /** A configured client, or a signed-in person's (then `person` is set and `key` is empty). */
-export type Client = z.infer<typeof ClientSchema> & { person?: { userId: string; capUsd: number; underCeiling: boolean } };
+export type Client = z.infer<typeof ClientSchema> & { person?: SignedIn };
 
 /** The identity used when ALLOW_ANONYMOUS is on (local development). */
 export const ANONYMOUS: Client = { name: "anonymous", key: "", role: ClientRole.Admin };

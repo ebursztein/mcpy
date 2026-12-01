@@ -36,6 +36,8 @@ export const AccountsVars = {
   APPLE_PRIVATE_KEY: secret,
   /** Accounts that are admins, as provider:account-id (github:12345). The id is the provider's, never an email. */
   ADMIN_ACCOUNTS: csv(z.string().regex(/^(github|google|apple):.+$/, "must be provider:account-id, e.g. github:12345")),
+  /** The address people's emails come from, e.g. hello@omnitoolkit.app; its domain must be enabled for sending. */
+  EMAIL_FROM: z.email().optional(),
   PERSON_DAILY_BUDGET_USD: usd.default(PERSON_DAILY_BUDGET_USD),
   SIGNED_IN_DAILY_BUDGET_USD: usd.default(SIGNED_IN_DAILY_BUDGET_USD),
 };

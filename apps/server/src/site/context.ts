@@ -56,6 +56,12 @@ export const signedIn: SiteMiddleware = async (c, next) => {
   for (const cookie of headers?.getSetCookie() ?? []) c.res.headers.append("Set-Cookie", cookie);
 };
 
+/** Until an admin approves them, a person sees only that they are waiting. */
+export const approved: SiteMiddleware = async (c, next) => {
+  if (!c.get("person").approved) return refuse(ErrorCode.Forbidden, "your account is waiting for approval");
+  await next();
+};
+
 export const adminOnly: SiteMiddleware = async (c, next) => {
   if (c.get("person").role !== ClientRole.Admin) return refuse(ErrorCode.Forbidden, "admin only");
   await next();

@@ -8,6 +8,7 @@ import { usePath } from "./lib/router";
 import { AdminPage } from "./pages/admin";
 import { ConsentPage } from "./pages/consent";
 import { KeysPage } from "./pages/keys";
+import { WaitingPage } from "./pages/waiting";
 import { SignInPage } from "./pages/sign-in";
 
 // The charts are most of the code: only the analytics page loads them.
@@ -32,6 +33,7 @@ export function App() {
       </Center>
     );
   }
+  if (!me.data.approved) return <WaitingPage me={me.data} onCheck={() => void me.refetch()} />;
   if (path === "/consent") return <ConsentPage me={me.data} />;
   // Signed in already, sent here by an MCP app: go on with its request.
   if (path === "/sign-in" && new URLSearchParams(window.location.search).has("client_id")) return <SignInPage signedInAs={me.data.email} />;

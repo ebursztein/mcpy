@@ -2,6 +2,8 @@
 
 import { Hono } from "hono";
 import { ErrorCode, McpyError } from "mcpy";
+import { approvedEmail } from "../accounts/email.js";
+import { moveKeys, serverKeys, unmovedClients } from "../accounts/move-keys.js";
 import { changePerson, listPeople, PEOPLE_PAGE, PeopleQuerySchema, PersonChangeSchema, personByClient, underCeiling, type Person } from "../accounts/people.js";
 import { SIGNED_IN_BUDGET } from "../accounts/spending.js";
 import { decideTopUp, listTopUps, TopUpDecisionSchema } from "../accounts/topups.js";
@@ -10,7 +12,9 @@ import { ALL_TOOLS, ClientRole, clientNames, configuredClients } from "../client
 import type { AppEnv } from "../http/context.js";
 import { fromQuery } from "../query.js";
 import { json } from "../rest.js";
-import { adminOnly, bodyOf, parsed } from "./context.js";
+import { moveUsage } from "../usage/api.js";
+import { emailPerson } from "./notify.js";
+import { adminOnly, bodyOf, parsed, usageOf } from "./context.js";
 
 const view = (person: Person, spentUsd: number) => ({
   client: person.clientName,
@@ -26,6 +30,7 @@ const view = (person: Person, spentUsd: number) => ({
   spent_usd: spentUsd,
   under_ceiling: underCeiling(person),
   blocked: person.blocked,
+  approved: person.approved,
   created_at: person.createdAt,
   last_seen_at: person.lastSeenAt,
 });
@@ -45,8 +50,8 @@ adminRoutes.get("/people", async (c) => {
     everyone: { spent_usd: await spent(SIGNED_IN_BUDGET), cap_usd: config.SIGNED_IN_DAILY_BUDGET_USD },
     default_cap_usd: config.PERSON_DAILY_BUDGET_USD,
     tools: { [ClientRole.User]: config.USER_TOOLS.length ? config.USER_TOOLS : ALL_TOOLS, [ClientRole.Admin]: config.ADMIN_TOOLS.length ? config.ADMIN_TOOLS : ALL_TOOLS },
-    // Clients with a key in the settings: their usage can be looked at too.
-    configured_clients: clientNames(configuredClients(config)),
+    // Clients whose key is still in the settings: their usage can be looked at too.
+    configured_clients: unmovedClients(await serverKeys(c.get("accounts").db, config)),
   });
 });
 
@@ -64,11 +69,23 @@ adminRoutes.patch("/people/:client", async (c) => {
   const outside = change.tools?.filter((t) => allowed.length && !allowed.includes(t)) ?? [];
   if (outside.length) throw new McpyError(ErrorCode.InvalidInput, `their role may not have: ${outside.join(", ")}`);
   await changePerson(db, client, change);
-  return json({ ok: true });
+  // Their first approval only: they are told once, with the budget they were given.
+  const approved = change.approved && !person.approved ? await personByClient(db, client, config) : undefined;
+  return json({ ok: true, emailed: approved ? emailPerson(c, approved, approvedEmail(approved, c.get("accounts").config.siteUrl)) : false });
 });
 
 adminRoutes.get("/topups", async (c) => json({ topups: await listTopUps(c.get("accounts").db) }));
 adminRoutes.post("/topups/:id", async (c) => {
   await decideTopUp(c.get("accounts").db, c.req.param("id"), await bodyOf(c, TopUpDecisionSchema));
   return json({ ok: true });
+});
+
+adminRoutes.get("/server-keys", async (c) => json({ keys: await serverKeys(c.get("accounts").db, c.get("config")) }));
+/** Every key in MCPY_CLIENTS, and its history, into the admin's own account. Safe to ask again: it moves what is left. */
+adminRoutes.post("/server-keys/move", async (c) => {
+  const config = c.get("config");
+  const person = c.get("person");
+  const result = await moveKeys(c.get("accounts").db, person, config);
+  if (c.env.USAGE) for (const name of clientNames(configuredClients(config))) await moveUsage(usageOf(c).log, name, person.clientName);
+  return json(result);
 });

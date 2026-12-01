@@ -7,6 +7,8 @@ export interface Me {
   image?: string;
   accounts: string[];
   role: "user" | "admin";
+  approved: boolean;
+  emails: boolean;
   tools: string[];
   budget: { cap_usd: number; spent_usd: number; resets_in_seconds: number; paused: boolean; everyone_paused: boolean };
   mcp_url: string;
@@ -64,6 +66,16 @@ export interface ApiKey {
   start: string;
   created_at: number;
   last_used_at: number | null;
+  cap_usd: number | null;
+  admin: boolean;
+  spent_usd: number | null;
+}
+export interface ServerKey {
+  client: string;
+  label: string;
+  admin: boolean;
+  cap_usd: number | null;
+  moved: boolean;
 }
 export interface App {
   client_id: string;
@@ -94,6 +106,7 @@ export interface AdminPerson {
   spent_usd: number;
   under_ceiling: boolean;
   blocked: boolean;
+  approved: boolean;
   created_at: number;
   last_seen_at: number;
 }
@@ -137,14 +150,17 @@ export const api = {
   analytics: (q: { days: number; client?: string }) => call<Analytics>(`/api/site/analytics${query(q)}`, "GET"),
   log: (q: Query) => call<LogPage>(`/api/site/log${query(q)}`, "GET"),
   keys: () => call<{ keys: ApiKey[] }>("/api/site/keys", "GET"),
-  createKey: (label: string) => call<{ key: string; id: string }>("/api/site/keys", "POST", { label }),
+  createKey: (key: { label: string; cap_usd: number | null; admin: boolean }) => call<{ key: string; id: string }>("/api/site/keys", "POST", key),
+  changeKey: (id: string, cap_usd: number | null) => call<unknown>(`/api/site/keys/${encodeURIComponent(id)}`, "PATCH", { cap_usd }),
   revokeKey: (id: string) => call<unknown>(`/api/site/keys/${encodeURIComponent(id)}`, "DELETE"),
   apps: () => call<{ apps: App[] }>("/api/site/apps", "GET"),
   disconnect: (id: string) => call<unknown>(`/api/site/apps/${encodeURIComponent(id)}`, "DELETE"),
   topups: () => call<{ topups: TopUp[] }>("/api/site/topups", "GET"),
   askTopUp: (budget_usd: number, note: string) => call<unknown>("/api/site/topups", "POST", { budget_usd, note }),
   people: (q: { page?: number; search?: string } = {}) => call<People>(`/api/site/admin/people${query(q)}`, "GET"),
-  changePerson: (client: string, change: { role?: string; tools?: string[] | null; cap_usd?: number | null; blocked?: boolean }) => call<unknown>(`/api/site/admin/people/${encodeURIComponent(client)}`, "PATCH", change),
+  changePerson: (client: string, change: { role?: string; tools?: string[] | null; cap_usd?: number | null; blocked?: boolean; approved?: true }) => call<unknown>(`/api/site/admin/people/${encodeURIComponent(client)}`, "PATCH", change),
+  serverKeys: () => call<{ keys: ServerKey[] }>("/api/site/admin/server-keys", "GET"),
+  moveServerKeys: () => call<{ moved: string[] }>("/api/site/admin/server-keys/move", "POST", {}),
   allTopUps: () => call<{ topups: TopUp[] }>("/api/site/admin/topups", "GET"),
   decideTopUp: (id: string, status: "approved" | "refused", budget_usd?: number) => call<unknown>(`/api/site/admin/topups/${encodeURIComponent(id)}`, "POST", { status, ...(budget_usd === undefined ? {} : { budget_usd }) }),
 };

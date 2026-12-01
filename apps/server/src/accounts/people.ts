@@ -23,6 +23,7 @@ const PersonRowSchema = z.object({
   tools: z.string().nullable(),
   cap_usd: z.number().nullable(),
   blocked: z.number(),
+  approved_at: z.number().nullable(),
   created_at: z.number(),
   last_seen_at: z.number(),
   name: z.string(),
@@ -50,17 +51,19 @@ export interface Person {
   ownCapUsd?: number;
   capUsd: number;
   blocked: boolean;
+  /** Until an admin approves them, a person may sign in and nothing else. */
+  approved: boolean;
   createdAt: number;
   lastSeenAt: number;
 }
 
 /** Every column of a person, to be joined to whatever found them (a session, a key, a token). */
-export const PERSON_COLUMNS = `p.user_id, p.client_name, p.role, p.tools, p.cap_usd, p.blocked, p.created_at, p.last_seen_at, u.name, u.email, u.image,
+export const PERSON_COLUMNS = `p.user_id, p.client_name, p.role, p.tools, p.cap_usd, p.blocked, p.approved_at, p.created_at, p.last_seen_at, u.name, u.email, u.image,
   (SELECT group_concat(a.providerId || ':' || a.accountId, char(10)) FROM account a WHERE a.userId = p.user_id) AS accounts`;
 export const PERSON_JOIN = `person p JOIN "user" u ON u.id = p.user_id`;
 
 /** Tool names this version does not know are dropped: a tool removed later must not lock anyone out. */
-const readTools = (stored: string): ClientTool[] => stored.split("+").flatMap((t) => ClientToolSchema.safeParse(t).data ?? []);
+export const readTools = (stored: string): ClientTool[] => stored.split("+").flatMap((t) => ClientToolSchema.safeParse(t).data ?? []);
 
 export function toPerson(row: unknown, config: PeopleConfig): Person {
   const r = PersonRowSchema.parse(row);
@@ -85,6 +88,7 @@ export function toPerson(row: unknown, config: PeopleConfig): Person {
     ...(r.cap_usd === null ? {} : { ownCapUsd: r.cap_usd }),
     capUsd: r.cap_usd ?? config.PERSON_DAILY_BUDGET_USD,
     blocked: r.blocked === 1,
+    approved: role === ClientRole.Admin || r.approved_at !== null,
     createdAt: r.created_at,
     lastSeenAt: r.last_seen_at,
   };
@@ -93,15 +97,33 @@ export function toPerson(row: unknown, config: PeopleConfig): Person {
 /** Whether they share the ceiling: a user on the default cap. A cap an admin set is the admin's own decision. */
 export const underCeiling = (person: Person): boolean => person.role === ClientRole.User && person.ownCapUsd === undefined;
 
-/** The client a person's requests run as; `label` is the key or app they came through. */
-export function clientOfPerson(person: Person, label?: string): Client {
+export interface Through {
+  /** The key's label, or the app's name. */
+  label: string;
+  /** Set for a key; an app acts as its person in full. */
+  key?: { id: string; capUsd?: number; admin: boolean; tools?: ClientTool[] };
+}
+
+/** The client a person's requests run as, and what they came through (none: the website itself). */
+export function clientOfPerson(person: Person, through?: Through): Client {
+  const key = through?.key;
+  // A key acts as an admin only when it was made for that, and only while its person is one.
+  // Its own list never reaches past its person's tools.
+  const tools = key?.tools ? key.tools.filter((t) => !person.tools || person.tools.includes(t)) : person.tools;
+  const role = key && !key.admin ? ClientRole.User : person.role;
   return {
     name: person.clientName,
     key: "",
-    role: person.role,
-    ...(label ? { label } : {}),
-    ...(person.tools ? { tools: person.tools } : {}),
-    person: { userId: person.userId, capUsd: person.capUsd, underCeiling: underCeiling(person) },
+    role,
+    ...(through ? { label: through.label } : {}),
+    ...(tools ? { tools } : {}),
+    person: {
+      userId: person.userId,
+      capUsd: person.capUsd,
+      underCeiling: underCeiling(person),
+      ownsServer: person.role === ClientRole.Admin,
+      ...(key ? { key: { id: key.id, ...(key.capUsd === undefined ? {} : { capUsd: key.capUsd }) } } : {}),
+    },
   };
 }
 
@@ -138,12 +160,12 @@ export const PeopleQuerySchema = z.strictObject({
   search: z.string().trim().max(100).optional().describe("Part of a name, email or client name"),
 });
 
-/** One page of people, last seen first. */
+/** One page of people: those waiting for approval first, then the last seen. */
 export async function listPeople(db: D1Database, config: PeopleConfig, { page, search }: z.output<typeof PeopleQuerySchema>): Promise<{ people: Person[]; total: number }> {
   const like = `%${(search ?? "").replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const where = "WHERE u.name LIKE ?1 ESCAPE '\\' OR u.email LIKE ?1 ESCAPE '\\' OR p.client_name LIKE ?1 ESCAPE '\\'";
   const [rows, count] = await Promise.all([
-    db.prepare(`SELECT ${PERSON_COLUMNS} FROM ${PERSON_JOIN} ${where} ORDER BY p.last_seen_at DESC, p.user_id LIMIT ?2 OFFSET ?3`).bind(like, PEOPLE_PAGE, (page - 1) * PEOPLE_PAGE).all(),
+    db.prepare(`SELECT ${PERSON_COLUMNS} FROM ${PERSON_JOIN} ${where} ORDER BY p.approved_at IS NULL AND p.role = 'user' AND p.blocked = 0 DESC, p.last_seen_at DESC, p.user_id LIMIT ?2 OFFSET ?3`).bind(like, PEOPLE_PAGE, (page - 1) * PEOPLE_PAGE).all(),
     db.prepare(`SELECT COUNT(*) AS n FROM ${PERSON_JOIN} ${where}`).bind(like).first<number>("n"),
   ]);
   return { people: rows.results.map((r) => toPerson(r, config)), total: count ?? 0 };
@@ -160,14 +182,16 @@ export const PersonChangeSchema = z.strictObject({
   tools: z.array(ClientToolSchema).min(1).nullable().optional(),
   cap_usd: z.number().min(0).max(1_000).nullable().optional(),
   blocked: z.boolean().optional(),
+  approved: z.literal(true).optional(),
 });
 export type PersonChange = z.infer<typeof PersonChangeSchema>;
 
-export async function changePerson(db: D1Database, clientName: string, change: PersonChange): Promise<void> {
+export async function changePerson(db: D1Database, clientName: string, change: PersonChange, now = Date.now()): Promise<void> {
   const sets: [string, string | number | null][] = [];
   if (change.role !== undefined) sets.push(["role", change.role]);
   if (change.tools !== undefined) sets.push(["tools", change.tools === null ? null : [...new Set(change.tools)].join("+")]);
   if (change.cap_usd !== undefined) sets.push(["cap_usd", change.cap_usd]);
+  if (change.approved) sets.push(["approved_at", now]);
   if (change.blocked !== undefined) sets.push(["blocked", change.blocked ? 1 : 0]);
   if (!sets.length) return;
   await db

@@ -13,6 +13,7 @@ import { Failed } from "./states";
 
 export function PersonRow({ person, isMe, tools, defaultCap }: { person: AdminPerson; isMe: boolean; tools: Record<"user" | "admin", string[]>; defaultCap: number }) {
   const [open, setOpen] = useState(false);
+  const waiting = !person.approved && !person.blocked;
   return (
     <li className="py-3">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
@@ -20,6 +21,7 @@ export function PersonRow({ person, isMe, tools, defaultCap }: { person: AdminPe
           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-primary">
             {person.name || person.email}
             {person.role === "admin" && <Badge type="pill-color" size="sm" color="brand">admin</Badge>}
+            {!person.approved && !person.blocked && <Badge type="pill-color" size="sm" color="warning">waiting</Badge>}
             {person.blocked && <Badge type="pill-color" size="sm" color="error">blocked</Badge>}
           </p>
           <p className="text-sm break-all text-tertiary">{person.email} · {person.client} · {person.accounts.join(", ")}</p>
@@ -28,11 +30,11 @@ export function PersonRow({ person, isMe, tools, defaultCap }: { person: AdminPe
         <p className="text-sm text-tertiary">Seen {ago(person.last_seen_at)}</p>
         <div className="flex gap-2">
           <Button size="sm" color="secondary" onPress={() => go(`/?client=${person.client}`)}>Usage</Button>
-          <Button size="sm" color="secondary" aria-expanded={open} onPress={() => setOpen(!open)}>{open ? "Close" : "Change"}</Button>
+          <Button size="sm" color={waiting && !open ? "primary" : "secondary"} aria-expanded={open} onPress={() => setOpen(!open)}>{open ? "Close" : waiting ? "Review" : "Change"}</Button>
         </div>
       </div>
       {/* Rebuilt when what it edits changes elsewhere (an approved request): a save must not put the old value back. */}
-      {open && <Editor key={JSON.stringify([person.role, person.own_cap_usd, person.own_tools])} person={person} isMe={isMe} tools={tools} defaultCap={defaultCap} />}
+      {open && <Editor key={JSON.stringify([person.role, person.own_cap_usd, person.own_tools, person.approved])} person={person} isMe={isMe} tools={tools} defaultCap={defaultCap} />}
     </li>
   );
 }
@@ -47,7 +49,7 @@ function Editor({ person, isMe, tools, defaultCap }: { person: AdminPerson; isMe
     onSuccess: () => client.invalidateQueries({ queryKey: ["people"] }),
   });
   const everyTool = allowed.every((t) => chosen.has(t));
-  const save = () => change.mutate({ cap_usd: cap === "" ? null : Number(cap), tools: everyTool ? null : allowed.filter((t) => chosen.has(t)) });
+  const save = (approve: boolean) => change.mutate({ ...(approve ? { approved: true as const } : {}), cap_usd: cap === "" ? null : Number(cap), tools: everyTool ? null : allowed.filter((t) => chosen.has(t)) });
   const fixed = isMe || person.admin_by_config;
   return (
     <div className="mt-3 flex flex-col gap-4 rounded-lg bg-secondary p-4">
@@ -74,24 +76,24 @@ function Editor({ person, isMe, tools, defaultCap }: { person: AdminPerson; isMe
         </div>
       </fieldset>
       <div className="flex flex-wrap gap-3">
-        <Button size="sm" isDisabled={change.isPending || chosen.size === 0 || (cap !== "" && !(Number(cap) >= 0))} onPress={save}>Save</Button>
+        <Button size="sm" isDisabled={change.isPending || chosen.size === 0 || (cap !== "" && !(Number(cap) >= 0))} onPress={() => save(!person.approved)}>{person.approved ? "Save" : "Approve"}</Button>
         {!fixed && (
           <>
             {person.blocked ? (
               <Button size="sm" color="secondary" onPress={() => change.mutate({ blocked: false })}>Unblock</Button>
             ) : (
-              <Confirm trigger={<Button size="sm" color="secondary-destructive">Block</Button>} title={`Block ${person.name || person.email}?`} action="Block" onConfirm={() => change.mutate({ blocked: true })}>
+              <Confirm trigger={<Button size="sm" color="secondary-destructive">{person.approved ? "Block" : "Refuse"}</Button>} title={`${person.approved ? "Block" : "Refuse"} ${person.name || person.email}?`} action={person.approved ? "Block" : "Refuse"} onConfirm={() => change.mutate({ blocked: true })}>
                 Their keys and connected apps stop working at once, and they cannot use the site. You can unblock them.
               </Confirm>
             )}
-            <Confirm
+            {person.approved && <Confirm
               trigger={<Button size="sm" color="secondary">{person.role === "admin" ? "Make a user" : "Make an admin"}</Button>}
               title={person.role === "admin" ? `Make ${person.name || person.email} a user?` : `Make ${person.name || person.email} an admin?`}
               action={person.role === "admin" ? "Make a user" : "Make an admin"}
               onConfirm={() => change.mutate({ role: person.role === "admin" ? "user" : "admin" })}
             >
               {person.role === "admin" ? "They lose this page and everyone's usage." : "They can see everyone's usage, change anyone's budget, and are not under the shared daily ceiling."}
-            </Confirm>
+            </Confirm>}
           </>
         )}
       </div>

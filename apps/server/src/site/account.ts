@@ -2,21 +2,22 @@
 
 import { Hono } from "hono";
 import { ErrorCode, McpyError } from "mcpy";
-import { createKey, listKeys, NewKeySchema, revokeKey } from "../accounts/keys.js";
+import { changeKey, createKey, KeyChangeSchema, listKeys, NewKeySchema, revokeKey } from "../accounts/keys.js";
 import { underCeiling, type Person } from "../accounts/people.js";
-import { LEAST_PAID_USD, SIGNED_IN_BUDGET } from "../accounts/spending.js";
+import { keyBudget, LEAST_PAID_USD, SIGNED_IN_BUDGET } from "../accounts/spending.js";
 import { disconnectApp, listApps } from "../accounts/tokens.js";
 import { askTopUp, NewTopUpSchema, topUpsOf } from "../accounts/topups.js";
 import { secondsUntilReset, spentToday } from "../budget.js";
-import { ALL_TOOLS } from "../clients.js";
+import { ALL_TOOLS, ClientRole } from "../clients.js";
 import { fromQuery } from "../query.js";
 import type { AppEnv } from "../http/context.js";
 import { json } from "../rest.js";
 import { AnalyticsInputSchema } from "../usage/analytics.js";
 import { analyticsOf, usageLogFor, whose } from "../usage/api.js";
 import { UsageLogInputSchema } from "../usage/schema.js";
+import { canEmail } from "./notify.js";
 import { alertOwner } from "../http/owner-alerts.js";
-import { bodyOf, parsed, usageOf, type SiteContext } from "./context.js";
+import { approved, bodyOf, parsed, usageOf, type SiteContext } from "./context.js";
 
 const ViewSchema = AnalyticsInputSchema.extend({ client: UsageLogInputSchema.shape.client });
 
@@ -40,11 +41,16 @@ accountRoutes.get("/me", async (c) => {
     ...(person.image ? { image: person.image } : {}),
     accounts: person.accounts.map((a) => a.split(":")[0]),
     role: person.role,
+    approved: person.approved,
+    // Whether someone waiting will be told by email, or has to look here.
+    emails: canEmail(c),
     tools: person.tools ?? ALL_TOOLS,
     budget: await budgetOf(c, person),
     mcp_url: `${c.get("accounts").config.siteUrl}/mcp`,
   });
 });
+
+accountRoutes.use("*", async (c, next) => (c.req.path.endsWith("/me") ? next() : approved(c, next)));
 
 accountRoutes.get("/analytics", async (c) => {
   const { days, client } = parsed(ViewSchema, fromQuery(new URL(c.req.url).searchParams, ViewSchema));
@@ -54,10 +60,23 @@ accountRoutes.get("/analytics", async (c) => {
 
 accountRoutes.get("/log", async (c) => json(await usageLogFor(c.get("client"), fromQuery(new URL(c.req.url).searchParams, UsageLogInputSchema), usageOf(c))));
 
-accountRoutes.get("/keys", async (c) => json({ keys: await listKeys(c.get("accounts").db, c.get("person").userId) }));
+accountRoutes.get("/keys", async (c) => {
+  const person = c.get("person");
+  const keys = await listKeys(c.get("accounts").db, person.userId);
+  const budget = c.env.BUDGET;
+  // Only a capped key has a budget of its own to have spent.
+  const spent = async (id: string, cap: number | null) => (budget && cap !== null ? spentToday(budget, keyBudget(person.clientName, id)) : null);
+  return json({ keys: await Promise.all(keys.map(async (k) => ({ ...k, spent_usd: await spent(k.id, k.cap_usd) }))) });
+});
 accountRoutes.post("/keys", async (c) => {
-  const { label } = await bodyOf(c, NewKeySchema);
-  return json(await createKey(c.get("accounts").db, c.get("person").userId, label), 201);
+  const person = c.get("person");
+  const key = await bodyOf(c, NewKeySchema);
+  if (key.admin && person.role !== ClientRole.Admin) throw new McpyError(ErrorCode.Forbidden, "only an admin can make an admin key");
+  return json(await createKey(c.get("accounts").db, person.userId, key), 201);
+});
+accountRoutes.patch("/keys/:id", async (c) => {
+  await changeKey(c.get("accounts").db, c.get("person").userId, c.req.param("id"), await bodyOf(c, KeyChangeSchema));
+  return json({ ok: true });
 });
 accountRoutes.delete("/keys/:id", async (c) => {
   await revokeKey(c.get("accounts").db, c.get("person").userId, c.req.param("id"));

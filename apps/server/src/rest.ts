@@ -53,6 +53,7 @@ import { secondsUntilReset, spendingReport, spentToday } from "./budget.js";
 import { budgetHeaders, rateLimitPolicyHeaders, resultHeaders, type CallBudget } from "./call-headers.js";
 import { ClientRole, clientNames, configuredClients, mayUse, UsageTool, type Client } from "./clients.js";
 import { Path, type AppEnv } from "./http/context.js";
+import { rateKey } from "./http/person-limits.js";
 import { fromQuery } from "./query.js";
 import { batchSize, chargeCalls, rateLimited } from "./rate-limit.js";
 import { dashboardData, UsageRoute, usageLogFor, usageSummary, type UsageDeps } from "./usage/api.js";
@@ -115,7 +116,7 @@ const adminOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
 function callBudget(c: Context<AppEnv>): CallBudget | undefined {
   const cap = c.get("cap");
   const budget = c.env.BUDGET;
-  const name = c.get("client").name;
+  const name = c.get("budgetName");
   return cap !== undefined && budget ? { capUsd: cap, spentToday: () => spentToday(budget, name) } : undefined;
 }
 
@@ -193,7 +194,7 @@ for (const [path, operation] of Object.entries(OPERATIONS)) {
       // arrival); one too large is refused by the SDK, uncounted.
       const size = path === RestRoute.FetchBatch ? batchSize(input) : 0;
       const limiter = c.env.RATE_LIMITER;
-      if (size > 1 && size <= FETCH_BATCH_MAX_REQUESTS && limiter && !(await chargeCalls(limiter, client.name, size - 1))) {
+      if (size > 1 && size <= FETCH_BATCH_MAX_REQUESTS && limiter && !(await chargeCalls(limiter, rateKey(client), size - 1))) {
         const refusal = rateLimited();
         return errorResponse(refusal.error, refusal.headers);
       }

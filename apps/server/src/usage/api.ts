@@ -81,6 +81,11 @@ export async function usageLogFor(caller: Client, raw: unknown, deps: UsageDeps)
   return UsageLogResultSchema.parse({ client, ...found });
 }
 
+/** File a client's past calls under another, its name kept as the key they came with. */
+export async function moveUsage(log: BudgetNamespaceLike, from: string, to: string): Promise<void> {
+  await ask(log, LogPath.Move, { from, to });
+}
+
 /** The website's analytics of one client; the caller has checked who may see it. */
 export async function analyticsOf(client: string, days: number, log: BudgetNamespaceLike, now = new Date()): Promise<Analytics> {
   return AnalyticsSchema.parse(await ask(log, LogPath.Analytics, { days, client, now: now.getTime() }));

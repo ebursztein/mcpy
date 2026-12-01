@@ -14,8 +14,7 @@ import { Attr, parseTraceparent } from "mcpy/telemetry";
 import type { Context, MiddlewareHandler } from "hono";
 import { capFor, dailySpendLimit } from "../budget.js";
 import { accountsFor } from "../accounts/accounts.js";
-import { resolvePerson } from "../accounts/resolve.js";
-import { personSpendLimit } from "../accounts/spending.js";
+import { resolvePerson, Standing, type Resolved } from "../accounts/resolve.js";
 import { ANONYMOUS, clientNames, configuredClients, extractKey, findClient, withinRole, type Client } from "../clients.js";
 import { ConfigError, loadEnv } from "../env.js";
 import { sdkFor } from "../mcpy.js";
@@ -28,6 +27,7 @@ import { recordingApi } from "../usage/recorder.js";
 import { Path, workerCtx, type AppEnv } from "./context.js";
 import { mcpHandler } from "./mcp.js";
 import { alertNewcomer } from "./owner-alerts.js";
+import { isPerson, personBudget, rateKey } from "./person-limits.js";
 import { signInChallenge } from "./oauth.js";
 import { usageCaps } from "./usage-caps.js";
 
@@ -89,22 +89,34 @@ export const preflight: Middleware = async (c, next) => {
   await next();
 };
 
-async function clientOf(c: Context<AppEnv>): Promise<Client | undefined> {
+/** Whoever the request's credential belongs to; a Response when they may not go on. */
+async function clientOf(c: Context<AppEnv>): Promise<Client | Response | undefined> {
   const config = c.get("config");
   if (config.ALLOW_ANONYMOUS) return withinRole(ANONYMOUS, config.ADMIN_TOOLS);
   const key = extractKey(c.req.raw, new URL(c.req.url));
-  // Configured keys first: they work whatever happens to the accounts database.
-  const configured = await findClient(configuredClients(config), key);
-  if (configured) return configured;
+  const warn = (message: string) => (err: unknown) => c.get("base").log(LogLevel.Warn, message, { [Attr.Reason]: err instanceof Error ? err.message : String(err) }, c.get("span").context);
   const accounts = accountsFor(c.env, config);
-  const found = accounts && (await resolvePerson(accounts, config, key, c.req.path === Path.Mcp));
-  if (found) workerCtx(c).waitUntil(found.after().catch((err: unknown) => c.get("base").log(LogLevel.Warn, "account bookkeeping failed", { [Attr.Reason]: String(err) }, c.get("span").context)));
-  if (found?.newcomer) alertNewcomer(c, found.newcomer);
-  return found?.client;
+  let found: Resolved | undefined;
+  try {
+    // The accounts first: a key moved there from MCPY_CLIENTS is the account's, whatever MCPY_CLIENTS still says.
+    found = accounts && (await resolvePerson(accounts, config, key, c.req.path === Path.Mcp));
+  } catch (err) {
+    // The database is down: the server's own keys still work.
+    warn("accounts unavailable")(err);
+    const configured = await findClient(configuredClients(config), key);
+    if (configured) return configured;
+    throw err;
+  }
+  if (!found) return findClient(configuredClients(config), key);
+  workerCtx(c).waitUntil(found.after().catch(warn("account bookkeeping failed")));
+  if (found.newcomer) alertNewcomer(c, found.newcomer);
+  if (found.standing === Standing.Waiting) return errorResponse(new McpyError(ErrorCode.Forbidden, `your account is waiting for approval: ${accounts!.config.siteUrl}`));
+  return found.standing === Standing.Good ? found.client : undefined;
 }
 
 export const authenticated: Middleware = async (c, next) => {
   const client = await clientOf(c);
+  if (client instanceof Response) return client;
   if (!client) {
     // Failed attempts are rate-limited per IP so keys cannot be guessed at speed.
     const ip = c.req.header("cf-connecting-ip") ?? "unknown";
@@ -121,24 +133,13 @@ export const authenticated: Middleware = async (c, next) => {
 
 export const limited: Middleware = async (c, next) => {
   const client = c.get("client");
-  if (c.env.RATE_LIMITER && !(await c.env.RATE_LIMITER.limit({ key: client.name })).success) {
+  if (c.env.RATE_LIMITER && !(await c.env.RATE_LIMITER.limit({ key: rateKey(client) })).success) {
     c.get("telemetry").log(LogLevel.Warn, "rate limited", {}, c.get("span").context);
     const refusal = rateLimited();
     return errorResponse(refusal.error, refusal.headers);
   }
   await next();
 };
-
-/**
- * A signed-in person's spending: their cap, and the ceiling those on the default cap share.
- * Only the ceiling pages the owner: a person reaching their own small cap is no news.
- */
-function personLimit(c: Context<AppEnv>, name: string, { capUsd, underCeiling }: NonNullable<Client["person"]>) {
-  const config = c.get("config");
-  const ceilingUsd = underCeiling ? config.SIGNED_IN_DAILY_BUDGET_USD : undefined;
-  const alerts = alertHooks(pagerFor(c.env, config), "signed-in people", ceilingUsd, config.CAP_WARNING_PERCENT, c.get("telemetry"));
-  return personSpendLimit(c.env.BUDGET, { name, capUsd, ...(ceilingUsd === undefined ? {} : { ceilingUsd }), ...(alerts.capWatch ? { ceilingWatch: alerts.capWatch } : {}) });
-}
 
 export const withSdk: Middleware = async (c, next) => {
   const { env } = c;
@@ -148,17 +149,17 @@ export const withSdk: Middleware = async (c, next) => {
   const telemetry = c.get("telemetry");
   const span = c.get("span");
   const { mcpy, providers } = sdkFor(env, config, telemetry);
-  const { person } = client;
+  const person = isPerson(client) ? personBudget(c, client) : undefined;
   const cap = person ? person.capUsd : capFor(client.name, config.DAILY_BUDGET_USD, config.CLIENT_DAILY_BUDGETS_USD);
   if (cap !== undefined && !env.BUDGET) telemetry.log(LogLevel.Error, "spending cap set but no BUDGET binding: not enforced", {}, span.context);
-  const alerts = alertHooks(pagerFor(env, config), client.name, cap, config.CAP_WARNING_PERCENT, telemetry);
+  const alerts = alertHooks(pagerFor(env, config), client.person?.ownsServer && client.label ? client.label : client.name, cap, config.CAP_WARNING_PERCENT, telemetry);
   const context = {
     client: client.name,
     requestId: c.get("ids")["X-Request-Id"]!,
     transport: c.get("transport"),
     parent: span.context,
     defer: (work: Promise<unknown>) => ctx.waitUntil(work),
-    spendLimit: person ? personLimit(c, client.name, person) : cap !== undefined && env.BUDGET ? dailySpendLimit(env.BUDGET, client.name, cap, undefined, alerts.capWatch) : undefined,
+    spendLimit: person ? person.spendLimit : cap !== undefined && env.BUDGET ? dailySpendLimit(env.BUDGET, client.name, cap, undefined, alerts.capWatch) : undefined,
     onQuota: alerts.onQuota,
   };
   // Every call goes to the usage log after the response; a failed write is logged, never seen by the caller.
@@ -174,6 +175,7 @@ export const withSdk: Middleware = async (c, next) => {
   c.set("providers", providers);
   c.set("inspectCache", (key) => mcpy.inspectCache(key));
   c.set("cap", cap);
+  c.set("budgetName", person?.budget ?? client.name);
   const usage: UsageDeps | undefined = usageLog
     ? {
         log: usageLog,

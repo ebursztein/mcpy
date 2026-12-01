@@ -34,6 +34,8 @@ export interface AppVariables {
   inspectCache: Mcpy["inspectCache"];
   /** The client's daily cap in USD; undefined: none. */
   cap?: number;
+  /** The budget that cap is counted in: the client's, or its key's own. */
+  budgetName: string;
   /** Undefined without the USAGE binding. */
   usage?: UsageDeps;
   /** The website's routes only (site/context.ts): the accounts, and who is signed in. */

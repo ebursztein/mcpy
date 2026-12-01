@@ -172,10 +172,17 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
   });
 }
 
-export const LogPath = { Add: "/add", Summary: "/summary", Log: "/log", Stacks: "/stacks", Analytics: "/analytics" } as const;
+export const LogPath = { Add: "/add", Summary: "/summary", Log: "/log", Stacks: "/stacks", Analytics: "/analytics", Move: "/move" } as const;
 const AddSchema = z.object({ rows: z.array(CallRowSchema).min(1).max(100) });
 const SummarySchema = UsageInputSchema.extend({ client: z.string().min(1).max(64), now: z.number(), admin: z.boolean().default(false) });
 const LogSchema = UsageLogInputSchema.extend({ client: z.string().min(1).max(64), now: z.number(), admin: z.boolean().default(false) });
+
+const MoveSchema = z.object({ from: z.string().min(1).max(64), to: z.string().min(1).max(64) });
+
+/** File `from`'s rows under `to`; the key they came with becomes from, or from-label. */
+export function moveRows(sql: SqlLike, from: string, to: string): void {
+  sql.exec("UPDATE calls SET key_label = CASE WHEN key_label IS NULL THEN client ELSE substr(client || '-' || key_label, 1, 64) END, client = ? WHERE client = ?", to, from);
+}
 
 /** The Durable Object: one instance (named "calls") for every client. */
 export class UsageLog {
@@ -204,6 +211,12 @@ export class UsageLog {
     if (path === LogPath.Analytics) {
       const q = SummarySchema.safeParse(body);
       return q.success ? Response.json(analytics(sql, q.data.client, q.data.days, q.data.now)) : new Response("bad query", { status: 400 });
+    }
+    if (path === LogPath.Move) {
+      const move = MoveSchema.safeParse(body);
+      if (!move.success) return new Response("bad move", { status: 400 });
+      moveRows(sql, move.data.from, move.data.to);
+      return Response.json({ ok: true });
     }
     if (path === LogPath.Log) {
       const q = LogSchema.safeParse(body);

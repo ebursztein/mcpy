@@ -13,8 +13,10 @@ export function alertOwner(c: Context<AppEnv>, push: Omit<Push, "priority">): vo
 
 /** Once per person, wherever they were first seen: on the website, or through an app they signed in to. */
 export function alertNewcomer(c: Context<AppEnv>, person: Person): void {
+  if (person.approved) return;
+  const site = c.get("config").SITE_URL;
   alertOwner(c, {
-    title: "Omni Toolkit: someone new signed in",
-    message: `${person.name} <${person.email}> signed in (${person.accounts.join(", ")}) as ${person.clientName}, capped at $${person.capUsd.toFixed(2)} a day.`,
+    title: `Omni Toolkit: ${person.name} wants in`,
+    message: `${person.name} <${person.email}> signed in (${person.accounts.join(", ")}) as ${person.clientName} and waits for your approval: ${site}/admin`,
   });
 }

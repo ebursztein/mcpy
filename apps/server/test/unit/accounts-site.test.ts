@@ -100,7 +100,7 @@ describe("keys", () => {
     expect(made.status).toBe(201);
     expect(made.body.key).toMatch(/^otk_/);
     const list = await alice.json<{ keys: Record<string, unknown>[] }>("/api/site/keys");
-    expect(list.body.keys).toEqual([{ id: made.body.id, label: "script", start: made.body.key.slice(0, 8), created_at: expect.any(Number), last_used_at: null }]);
+    expect(list.body.keys).toEqual([{ id: made.body.id, label: "script", start: made.body.key.slice(0, 8), created_at: expect.any(Number), last_used_at: null, cap_usd: null, admin: false, spent_usd: null }]);
     expect(JSON.stringify((env.ACCOUNTS as unknown as { sqlite: { prepare(s: string): { all(): unknown } } }).sqlite.prepare("SELECT * FROM api_key").all())).not.toContain(made.body.key);
 
     const used = await call("/v1/usage", { env, key: made.body.key });

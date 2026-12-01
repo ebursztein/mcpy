@@ -94,24 +94,24 @@ describe("an unreachable budget", () => {
   it("gives a person's cap back when only the ceiling could not answer", async () => {
     const ns = budgetNamespace();
     const half: BudgetNamespaceLike = { idFromName: (n) => n, get: (id) => ((id as unknown as string) === SIGNED_IN_BUDGET ? down.get(id) : ns.get(id)) };
-    await expect(personSpendLimit(half, { name: "u-aaaaaaaa", capUsd: 1, ceilingUsd: 5 }).take(0.1)).rejects.toThrow(/503/);
+    await expect(personSpendLimit(half, [{ budget: "u-aaaaaaaa", capUsd: 1 }, { budget: SIGNED_IN_BUDGET, capUsd: 5 }]).take(0.1)).rejects.toThrow(/503/);
     expect(await spentToday(ns, "u-aaaaaaaa")).toBe(0);
   });
 
   it("spends nothing paid when there is nowhere to count it", async () => {
-    expect(await personSpendLimit(undefined, { name: "u-aaaaaaaa", capUsd: 10 }).take(0.01)).toBe(false);
+    expect(await personSpendLimit(undefined, [{ budget: "u-aaaaaaaa", capUsd: 10 }]).take(0.01)).toBe(false);
   });
 });
 
 describe("caps and the ceiling", () => {
   it("fill to the cent and no further", async () => {
-    const limit = personSpendLimit(budgetNamespace(), { name: "u-aaaaaaaa", capUsd: 0.3 });
+    const limit = personSpendLimit(budgetNamespace(), [{ budget: "u-aaaaaaaa", capUsd: 0.3 }]);
     expect([await limit.take(0.1), await limit.take(0.1), await limit.take(0.1), await limit.take(0.0001)]).toEqual([true, true, true, false]);
   });
 
   it("start again at UTC midnight", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-11-30T23:59:00Z"), toFake: ["Date"] });
-    const limit = personSpendLimit(budgetNamespace(), { name: "u-aaaaaaaa", capUsd: 0.1 });
+    const limit = personSpendLimit(budgetNamespace(), [{ budget: "u-aaaaaaaa", capUsd: 0.1 }]);
     expect([await limit.take(0.1), await limit.take(0.1)]).toEqual([true, false]);
     vi.setSystemTime(Date.parse("2026-12-01T00:00:01Z"));
     expect(await limit.take(0.1)).toBe(true);
@@ -143,7 +143,7 @@ describe("caps and the ceiling", () => {
   it("page the owner about the ceiling once when it runs low and once when it stops someone", async () => {
     const heard: string[] = [];
     const ceilingWatch = { warnAt: 0.8, onCapNear: async () => void heard.push("near"), onCapReached: async () => void heard.push("reached") };
-    const limit = personSpendLimit(budgetNamespace(), { name: "u-aaaaaaaa", capUsd: 100, ceilingUsd: 1, ceilingWatch });
+    const limit = personSpendLimit(budgetNamespace(), [{ budget: "u-aaaaaaaa", capUsd: 100 }, { budget: SIGNED_IN_BUDGET, capUsd: 1, watch: ceilingWatch }]);
     for (let i = 0; i < 14; i++) await limit.take(0.1);
     expect(heard).toEqual(["near", "reached"]);
   });
