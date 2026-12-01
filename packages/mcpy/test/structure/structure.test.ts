@@ -11,23 +11,26 @@ import { FetchInputSchema, FetchResultSchema, GrepInputSchema, GrepResultSchema,
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SDK_SRC = join(ROOT, "packages/mcpy/src");
 const SERVER_SRC = join(ROOT, "apps/server/src");
+const WEB_SRC = join(ROOT, "apps/web/src");
 const MAX_LINES = 300;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    return statSync(path).isDirectory() ? walk(path) : path.endsWith(".ts") ? [path] : [];
+    return statSync(path).isDirectory() ? walk(path) : /\.tsx?$/.test(path) ? [path] : [];
   });
 }
 
 const sdkFiles = walk(SDK_SRC);
 const serverFiles = walk(SERVER_SRC);
+// The Untitled UI components are copied in, not ours (their README).
+const webFiles = walk(WEB_SRC).filter((f) => !f.includes("/untitled/"));
 const testFiles = [...walk(join(ROOT, "packages/mcpy/test")), ...walk(join(ROOT, "apps/server/test"))];
 const read = (path: string) => readFileSync(path, "utf8");
 const rel = (path: string) => relative(ROOT, path);
 
 describe("module size", () => {
-  it.each([...sdkFiles, ...serverFiles, ...testFiles].map((f) => [rel(f), f]))(`%s stays under ${MAX_LINES} lines`, (_name, file) => {
+  it.each([...sdkFiles, ...serverFiles, ...webFiles, ...testFiles].map((f) => [rel(f), f]))(`%s stays under ${MAX_LINES} lines`, (_name, file) => {
     expect(read(file).split("\n").length).toBeLessThanOrEqual(MAX_LINES);
   });
 });

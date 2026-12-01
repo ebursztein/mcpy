@@ -47,6 +47,10 @@ const requestPart = enumOf({
   Category: "category",
   Attributes: "attributes",
   Facets: "facets",
+  Grade: "grade",
+  Size: "size",
+  SizeSystem: "size_system",
+  Color: "color",
 } as const);
 export const RequestPart = requestPart.values;
 export const RequestPartSchema = requestPart.schema;

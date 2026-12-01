@@ -5,6 +5,7 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
+import { advertised } from "./api/input.js";
 import { ToolName } from "./api/routes.js";
 import { toMcpyError } from "./errors.js";
 import { registerCryptoTools } from "./mcp-crypto.js";
@@ -23,15 +24,9 @@ import {
   type SearchResult,
 } from "./schemas.js";
 import { PaperSearchInputSchema, PaperSearchResultSchema, type PaperSearchResult } from "./schemas-papers.js";
-import {
-  ShoppingItemInputSchema,
-  ShoppingItemResultSchema,
-  ShoppingSearchInputSchema,
-  ShoppingSearchResultSchema,
-  type Listing,
-  type ShoppingItemResult,
-  type ShoppingSearchResult,
-} from "./services/shopping/schema.js";
+import { registerShoppingTools } from "./mcp-shopping.js";
+
+export { listingLine, renderShopping, renderShoppingItem, renderSimilar } from "./mcp-shopping.js";
 
 type ToolResult = {
   content: { type: "text"; text: string }[];
@@ -91,38 +86,6 @@ export function renderSearch(r: SearchResult): string {
   return `Query: ${r.query} (${r.type}${page}; ${cacheNote(r.meta)})\n---\n${body || "No results."}`;
 }
 
-function listingLine(l: Listing): string {
-  const price = l.price ? `${l.price.amount} ${l.price.currency}` : "no price";
-  const facts = [
-    l.marketplace,
-    price,
-    l.format,
-    l.auction?.bids !== undefined ? `${l.auction.bids} bids` : undefined,
-    l.card_condition ?? l.condition,
-    l.language,
-    l.seller?.name,
-    l.posted_at ?? l.posted_text,
-    l.status && l.status !== "available" ? l.status : undefined,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return `${l.title}\n   ${facts}\n   ${l.url}`;
-}
-
-export function renderShopping(r: ShoppingSearchResult): string {
-  const body = r.results.map((l, i) => `${i + 1}. ${listingLine(l)}`).join("\n\n");
-  const sites = r.marketplaces
-    .map((m) => `${m.marketplace}: ${m.status}${m.failure ? ` (${m.failure})` : ""}${m.results ? `, ${m.results}` : ""}${m.ignored?.length ? `, ignored ${m.ignored.join("/")}` : ""}`)
-    .join("; ");
-  const more = r.next_cursor ? "\nMore: pass next_cursor as cursor." : "";
-  return `Shopping: ${r.query} (${cacheNote(r.meta)})\nSites: ${sites}\n---\n${body || "No listings."}${more}`;
-}
-
-export function renderShoppingItem(r: ShoppingItemResult): string {
-  const details = r.details ? Object.entries(r.details).map(([k, v]) => `${k}: ${v}`).join("\n") : "";
-  return `${listingLine(r as Listing)}${r.description ? `\n---\n${r.description}` : ""}${details ? `\n---\n${details}` : ""}`;
-}
-
 export function renderPapers(r: PaperSearchResult): string {
   const body = r.results
     .map((p, i) => {
@@ -141,84 +104,70 @@ export function renderPapers(r: PaperSearchResult): string {
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: true } as const;
 
-export function registerMcpyTools(server: McpServer, api: McpyApi): void {
-  server.registerTool(
-    ToolName.Fetch,
-    {
-      title: "Web Fetch",
-      description:
-        "Fetch a web page as clean markdown (or raw HTML). Handles blocked pages automatically. For pages that load their content with JavaScript (an app shell, prices missing), pass render: true, and wait_ms if it needs time. For APIs, pass method (POST, PUT, PATCH, DELETE, HEAD) with a body (JSON or form) and headers; a write reaches the site every time unless you pass max_age. Long pages come in parts: pass next_offset as offset and the version to continue, or pass script to run JavaScript on the whole page and get back only what it returns.",
-      inputSchema: FetchInputSchema,
-      outputSchema: FetchResultSchema,
-      annotations: READ_ONLY,
-    },
-    async (input) => api.fetch(input).then((r) => ok(r, renderFetch(r)), fail),
-  );
+export interface McpyToolsOptions {
+  /** Mount only these tools (default: every tool). */
+  tools?: readonly ToolName[];
+}
 
-  server.registerTool(
-    ToolName.Grep,
-    {
-      title: "Web Grep",
-      description:
-        "Fetch a page and return only the lines matching a case-insensitive regex, with context. Far cheaper on context than reading a whole page when you know what you are looking for.",
-      inputSchema: GrepInputSchema,
-      outputSchema: GrepResultSchema,
-      annotations: READ_ONLY,
-    },
-    async (input) => api.grep(input).then((r) => ok(r, renderGrep(r, input.pattern)), fail),
-  );
+export function registerMcpyTools(server: McpServer, api: McpyApi, options: McpyToolsOptions = {}): void {
+  const allowed: ReadonlySet<string> = new Set<string>(options.tools ?? Object.values(ToolName));
+  if (allowed.has(ToolName.Fetch))
+    server.registerTool(
+      ToolName.Fetch,
+      {
+        title: "Web Fetch",
+        description:
+          "Fetch a web page as clean markdown (or raw HTML). Handles blocked pages automatically. For pages that load their content with JavaScript (an app shell, prices missing), pass render: true, and wait_ms if it needs time. For APIs, pass method (POST, PUT, PATCH, DELETE, HEAD) with a body (JSON or form) and headers; a write reaches the site every time unless you pass max_age. Long pages come in parts: pass next_offset as offset and the version to continue, or pass script to run JavaScript on the whole page and get back only what it returns.",
+        inputSchema: advertised(FetchInputSchema),
+        outputSchema: FetchResultSchema,
+        annotations: READ_ONLY,
+      },
+      async (input) => api.fetch(input).then((r) => ok(r, renderFetch(r)), fail),
+    );
 
-  server.registerTool(
-    ToolName.Search,
-    {
-      title: "Web Search",
-      description:
-        "Search the web, news, images, videos, shopping, jobs or places. Filter by country, language, recency (hour/day/week/month/year) and sites. mode=thorough combines several sources for better coverage. Read a result with web_fetch.",
-      inputSchema: SearchInputSchema,
-      outputSchema: SearchResultSchema,
-      annotations: READ_ONLY,
-    },
-    async (input) => api.search(input).then((r) => ok(r, renderSearch(r)), fail),
-  );
+  if (allowed.has(ToolName.Grep))
+    server.registerTool(
+      ToolName.Grep,
+      {
+        title: "Web Grep",
+        description:
+          "Fetch a page and return only the lines matching a case-insensitive regex, with context. Far cheaper on context than reading a whole page when you know what you are looking for.",
+        inputSchema: advertised(GrepInputSchema),
+        outputSchema: GrepResultSchema,
+        annotations: READ_ONLY,
+      },
+      async (input) => api.grep(input).then((r) => ok(r, renderGrep(r, input.pattern)), fail),
+    );
 
-  server.registerTool(
-    ToolName.Papers,
-    {
-      title: "Paper Search",
-      description:
-        "Search scholarly papers (journals, conferences, arXiv preprints). Returns title, authors, year, venue, citations, abstract and links, including a free PDF when one exists. Filter by author, year range or open access (the query is optional when an author is given); sort by relevance, citations or newest. mode=thorough combines several indexes.",
-      inputSchema: PaperSearchInputSchema,
-      outputSchema: PaperSearchResultSchema,
-      annotations: READ_ONLY,
-    },
-    async (input) => api.papers(input).then((r) => ok(r, renderPapers(r)), fail),
-  );
+  if (allowed.has(ToolName.Search))
+    server.registerTool(
+      ToolName.Search,
+      {
+        title: "Web Search",
+        description:
+          "Search the web, news, images, videos, shopping, jobs or places. Filter by country, language, recency (hour/day/week/month/year) and sites. mode=thorough combines several sources for better coverage. Read a result with web_fetch.",
+        inputSchema: advertised(SearchInputSchema),
+        outputSchema: SearchResultSchema,
+        annotations: READ_ONLY,
+      },
+      async (input) => api.search(input).then((r) => ok(r, renderSearch(r)), fail),
+    );
 
-  server.registerTool(
-    ToolName.Shopping,
-    {
-      title: "Shopping Search",
-      description:
-        "Search marketplaces, classifieds, auction sites and trading-card shops (eBay by country, Cardmarket, TCGplayer, Yahoo Auctions, Leboncoin, OLX, Vinted and more) and get one listing per row: price and currency as stated, format (fixed price, auction with bids and end time, wanted), condition or card grade, seller, shipping, location, posting time. Card marketplaces return every seller's offer, not the product. Each site reports ok, empty or failed (blocked, redesigned...) and which filters it ignored. Default sort is newest first; min_price is in each site's currency.",
-      inputSchema: ShoppingSearchInputSchema,
-      outputSchema: ShoppingSearchResultSchema,
-      annotations: READ_ONLY,
-    },
-    async (input) => api.shopping(input).then((r) => ok(r, renderShopping(r)), fail),
-  );
+  if (allowed.has(ToolName.Papers))
+    server.registerTool(
+      ToolName.Papers,
+      {
+        title: "Paper Search",
+        description:
+          "Search scholarly papers (journals, conferences, arXiv preprints). Returns title, authors, year, venue, citations, abstract and links, including a free PDF when one exists. Filter by author, year range or open access (the query is optional when an author is given); sort by relevance, citations or newest. mode=thorough combines several indexes.",
+        inputSchema: advertised(PaperSearchInputSchema),
+        outputSchema: PaperSearchResultSchema,
+        annotations: READ_ONLY,
+      },
+      async (input) => api.papers(input).then((r) => ok(r, renderPapers(r)), fail),
+    );
 
-  server.registerTool(
-    ToolName.ShoppingItem,
-    {
-      title: "Shopping Item",
-      description: "Read one listing from a shopping_search result URL: the same fields plus the full description, all photos and the item specifics, from the listing page's structured data. Not for card marketplaces (Cardmarket, TCGplayer, CardTrader), where shopping_search already returns each seller's offer; sites whose listing pages are app shells may fail.",
-      inputSchema: ShoppingItemInputSchema,
-      outputSchema: ShoppingItemResultSchema,
-      annotations: READ_ONLY,
-    },
-    async (input) => api.shoppingItem(input).then((r) => ok(r, renderShoppingItem(r)), fail),
-  );
-
-  registerCryptoTools(server, api);
-  registerStockTools(server, api);
+  registerShoppingTools(server, api, allowed);
+  registerCryptoTools(server, api, allowed);
+  registerStockTools(server, api, allowed);
 }

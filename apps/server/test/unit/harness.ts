@@ -108,7 +108,7 @@ export async function call(path: string, options: CallOptions = {}): Promise<Res
   const headers: Record<string, string> = { ...options.headers };
   const key = options.key === undefined ? USER_KEY : options.key;
   if (key) headers.Authorization = `Bearer ${key}`;
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.body !== undefined && !headers["content-type"]) headers["Content-Type"] = "application/json";
   const request = new Request(`${BASE}${path}`, {
     method: options.method ?? (options.body === undefined ? "GET" : "POST"),
     headers,

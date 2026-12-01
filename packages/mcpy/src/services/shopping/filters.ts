@@ -9,6 +9,7 @@
  */
 
 import { RequestPart, type RequestPart as Part } from "../common.js";
+import { FASHION_GRADE_ORDER } from "./fashion-schema.js";
 import { CARD_CONDITION_ORDER, ListingFormat, ShoppingSort, type Listing, type ShoppingSearchQuery } from "./schema.js";
 import type { SiteRequest } from "../../sites/types.js";
 
@@ -70,6 +71,7 @@ export function applyFilters(rows: Listing[], input: ShoppingSearchQuery, req: S
     const wanted = input.seller.toLowerCase();
     out = byField(out, (l) => l.seller !== undefined, (l) => l.seller!.name.toLowerCase() === wanted, RequestPart.Seller, ignored);
   }
+  out = fashionFilters(out, input, ignored);
   if (input.category && !applies.category) ignored.push(RequestPart.Category);
   if (input.attributes && !applies.attributes) ignored.push(RequestPart.Attributes);
   if (!applies.sort && input.sort !== ShoppingSort.Relevance) {
@@ -79,6 +81,45 @@ export function applyFilters(rows: Listing[], input: ShoppingSearchQuery, req: S
     ignored.push(RequestPart.Sort);
   }
   return { rows: out, ignored, contradicted };
+}
+
+/**
+ * The sizes a size label states. A label may give several ("EU 38 / US 8"), each with a system
+ * word in front (dropped) and, after a number, a shoe width (dropped: "8.5 M" is size 8.5).
+ * What is left is compared whole, so "M" is neither "XS M" nor the width in "8 M".
+ */
+const SYSTEM_WORDS = new Set(["us", "uk", "eu", "it", "fr", "jp", "int", "size"]);
+const WIDTHS = new Set(["n", "m", "w", "b", "d", "e", "ee", "ww", "narrow", "medium", "wide"]);
+function statedSizes(label: string): string[] {
+  return label
+    .toLowerCase()
+    .split(/[/|,]/)
+    .map((part) => {
+      const words = part.replace(/[^a-z0-9.½]+/g, " ").trim().split(" ").filter((w) => w && !SYSTEM_WORDS.has(w));
+      if (words.length === 2 && /^[0-9.½]+$/.test(words[0]!) && WIDTHS.has(words[1]!)) words.pop();
+      return words.join(" ");
+    })
+    .filter(Boolean);
+}
+export function sizeMatches(sizes: readonly string[], wanted: readonly string[]): boolean {
+  const targets = new Set(wanted.flatMap(statedSizes));
+  return sizes.some((s) => statedSizes(s).some((size) => targets.has(size)));
+}
+
+/** shopping_fashion's grade (this or better), size, size system and colors. */
+function fashionFilters(rows: Listing[], input: ShoppingSearchQuery, ignored: Part[]): Listing[] {
+  let out = rows;
+  if (input.grade) {
+    const worst = FASHION_GRADE_ORDER.indexOf(input.grade);
+    out = byField(out, (l) => l.grade !== undefined, (l) => FASHION_GRADE_ORDER.indexOf(l.grade!) <= worst, RequestPart.Grade, ignored);
+  }
+  if (input.size) out = byField(out, (l) => !!l.sizes?.length, (l) => sizeMatches(l.sizes!, input.size!), RequestPart.Size, ignored);
+  if (input.size_system) out = byField(out, (l) => l.size_system !== undefined, (l) => l.size_system === input.size_system, RequestPart.SizeSystem, ignored);
+  if (input.color) {
+    const wanted = new Set<string>(input.color);
+    out = byField(out, (l) => !!l.colors?.length, (l) => l.colors!.some((c) => wanted.has(c)), RequestPart.Color, ignored);
+  }
+  return out;
 }
 
 /** Rows sorted by `sort` when every row states the field; otherwise undefined. */

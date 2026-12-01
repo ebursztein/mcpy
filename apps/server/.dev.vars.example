@@ -1,8 +1,25 @@
 # Copy to .dev.vars for local runs. Never commit .dev.vars.
 
-# Clients: name:key[:admin], comma separated. Keys need 24+ characters.
+# Clients: name[/label]:key[:admin][:tools], comma separated. Keys need 24+ characters.
+# Several keys for one client share its quotas: elie/claude:<key>,elie/chatgpt:<key>
+# A +-joined list of tool names limits the tools: friend:<key>:shopping_fashion+shopping_similar+shopping_item
+# The most each role may be given (comma separated; unset: every tool):
+# USER_TOOLS=shopping_fashion,shopping_similar,shopping_item,usage,usage_log
 MCPY_CLIENTS=dev:replace-with-a-long-random-key-000000:admin
 # ALLOW_ANONYMOUS=true
+
+# The website (docs/SELF-SERVICE.md): sign-in is on when SITE_URL and AUTH_SECRET are set.
+# SITE_URL=http://localhost:8787
+# AUTH_SECRET=output-of-openssl-rand-base64-32
+# GITHUB_CLIENT_ID=
+# GITHUB_CLIENT_SECRET=
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# APPLE_SERVICES_ID=
+# APPLE_TEAM_ID=
+# APPLE_KEY_ID=
+# APPLE_PRIVATE_KEY=
+# ADMIN_ACCOUNTS=github:12345
 
 # Cloudflare Browser Run
 # CF_ACCOUNT_ID=

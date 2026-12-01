@@ -26,6 +26,8 @@ import { ShoppingSearchResultSchema, type Listing, type MarketplaceReport, type 
 /** Sites fetched at once, and product pages opened in one call across all sites: bounds cost and Worker subrequests. */
 const SITE_CONCURRENCY = 4;
 const MAX_PRODUCT_PAGES_PER_CALL = 20;
+/** Product pages one site opens per call; the cursor walks the rest. Each is a fetch, often paid. */
+const PRODUCT_PAGES_PER_SITE = 3;
 /** Whole-call deadline: a site still working then is reported as timed out and keeps its place for the next call. */
 const OPERATION_DEADLINE_MS = 90_000;
 /** Continuation calls read the cached copy of the page they continue, so row and product offsets still point at the same rows. */
@@ -118,7 +120,7 @@ async function searchSite(engine: Engine, key: Marketplace, at: SitePosition, qu
   let opened: number | undefined;
   if (outcome.products?.length && site.product) {
     products = outcome.products.length;
-    const batch = outcome.products.slice(at.x, at.x + Math.min(input.max_products, productBudget));
+    const batch = outcome.products.slice(at.x, at.x + Math.min(PRODUCT_PAGES_PER_SITE, productBudget));
     opened = batch.length;
     const offers = await readOffers(engine, site, batch, input, scope);
     for (const { link, got: o } of offers) {
@@ -204,7 +206,12 @@ export function combined(served: Served<unknown>[]): Served<unknown> {
   return { value: null, cache, attempts, provider: served.map((s) => s.provider).find(Boolean) ?? "none" } as Served<unknown>;
 }
 
-export async function shoppingSearchOp(engine: Engine, input: ShoppingSearchQuery, scope: CallScope): Op<ShoppingSearchResult> {
+export interface SearchOptions {
+  /** Score the rows with a decision model. Off for a caller that ranks them itself. */
+  score?: boolean;
+}
+
+export async function shoppingSearchOp(engine: Engine, input: ShoppingSearchQuery, scope: CallScope, { score = true }: SearchOptions = {}): Op<ShoppingSearchResult> {
   const startedAt = Date.now();
   const positions = await positionsOf(input);
   const keys = input.marketplaces.filter((k) => positions[k]);
@@ -223,7 +230,7 @@ export async function shoppingSearchOp(engine: Engine, input: ShoppingSearchQuer
     sites.map((s) => ({ key: s.key, pool: SITES[s.key]?.listingPool, rows: s.rows })),
     input.max_results,
   );
-  const { rows: results, status: match_status } = await matchListings(engine, input, merged, scope);
+  const { rows: results, status: match_status } = score ? await matchListings(engine, input, merged, scope) : { rows: merged, status: undefined };
   const returned = new Map<string, number>();
   for (const l of results) returned.set(l.marketplace, (returned.get(l.marketplace) ?? 0) + 1);
   const next: Positions = {};

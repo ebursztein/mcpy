@@ -14,6 +14,7 @@ import type { HttpMethod, PageFormat } from "../enums.js";
 import type { ListingPage, ListingRequest } from "../providers/listing-types.js";
 import type { Country, Currency, Language, RequestPart, SiteFailure } from "../services/common.js";
 import type { Marketplace } from "../services/shopping/marketplace.js";
+import type { FashionGrade, GradeBasis, SizeSystem } from "../services/shopping/fashion-schema.js";
 import type { CardCondition, Condition, Facets, Game, ListingFormat, ListingStatus, ShoppingSort } from "../services/shopping/schema.js";
 
 /** What a site is asked for, already validated. */
@@ -117,7 +118,24 @@ export interface RawListing {
   image?: string | null;
   /** Item pages only: every photo. */
   images?: string[];
+  brand?: string | null;
+  grade?: FashionGrade | null;
+  gradeBasis?: GradeBasis | null;
+  sizes?: readonly (string | null | undefined)[];
+  sizeSystem?: SizeSystem | string | null;
+  /** Store color names; normalize() keeps the ones it can name (fashion-schema.ts colorOf). */
+  colors?: readonly (string | null | undefined)[];
   details?: Record<string, string | number | boolean | null | undefined>;
+  /** Item pages only: what a listing page states beyond the row. */
+  item?: ItemFacts;
+}
+
+/** What only a listing page states, for shopping_item. */
+export interface ItemFacts {
+  measurements?: Record<string, string>;
+  conditionNotes?: string[];
+  defects?: string[];
+  returnPolicy?: { returnable?: boolean; description?: string };
 }
 
 /** A product page to open for its offers. */
@@ -183,6 +201,8 @@ export interface ShoppingSite {
    * than the page's, so it is only the last resort.
    */
   api?: { request(q: SiteQuery): { listing: ListingRequest; applies: NonNullable<SiteRequest["applies"]> }; read(page: ListingPage): ReadOutcome };
+  /** The listing page for a listing id (shopping_similar takes marketplace + id); unset: the site has none. */
+  itemUrl?(id: string): string | undefined;
   /** How the item page reads, for shopping_item; default: JSON-LD Product. */
   item?: { request(url: string): SiteRequest; read(page: SitePage): ReadOutcome };
 }

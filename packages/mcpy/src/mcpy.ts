@@ -4,16 +4,14 @@ import { runFetchBatch } from "./api/batch.js";
 import type { FetchBatchInput, FetchBatchResult } from "./schemas-batch.js";
 import type { ScriptRunner } from "./api/script.js";
 import { papersOp } from "./api/papers.js";
+import { invalidInput } from "./api/input.js";
+import { ShoppingCardsInputSchema, type ShoppingCardsInput } from "./services/shopping/cards.js";
+import { fashionQuery, ShoppingFashionInputSchema, type ShoppingFashionInput } from "./services/shopping/fashion.js";
 import { shoppingItemOp } from "./services/shopping/item.js";
+import { ShoppingItemInputSchema, type ShoppingItemInput, type ShoppingItemResult } from "./services/shopping/item-schema.js";
 import { shoppingSearchOp } from "./services/shopping/service.js";
-import {
-  ShoppingItemInputSchema,
-  ShoppingSearchInputSchema,
-  type ShoppingItemInput,
-  type ShoppingItemResult,
-  type ShoppingSearchInput,
-  type ShoppingSearchResult,
-} from "./services/shopping/schema.js";
+import { ShoppingSearchInputSchema, type ShoppingSearchInput, type ShoppingSearchResult } from "./services/shopping/schema.js";
+import { shoppingSimilarOp, ShoppingSimilarInputSchema, type ShoppingSimilarInput, type ShoppingSimilarResult } from "./services/shopping/similar.js";
 import { PaperSearchInputSchema, type PaperSearchInput, type PaperSearchResult } from "./schemas-papers.js";
 import { CryptoCoinInputSchema, CryptoMarketInputSchema, type CryptoCoinInput, type CryptoCoinResult, type CryptoMarketInput, type CryptoMarketResult } from "./schemas-crypto.js";
 import { cryptoCoinOp } from "./services/crypto/coin.js";
@@ -122,8 +120,20 @@ export class Mcpy implements McpyApi {
     return this.run(Operation.Shopping, ShoppingSearchInputSchema, input, (i, scope) => shoppingSearchOp(this.engine, i, scope));
   }
 
+  shoppingCards(input: ShoppingCardsInput): Promise<ShoppingSearchResult> {
+    return this.run(Operation.ShoppingCards, ShoppingCardsInputSchema, input, (i, scope) => shoppingSearchOp(this.engine, i, scope));
+  }
+
   shoppingItem(input: ShoppingItemInput): Promise<ShoppingItemResult> {
     return this.run(Operation.ShoppingItem, ShoppingItemInputSchema, input, (i, scope) => shoppingItemOp(this.engine, i, scope));
+  }
+
+  shoppingFashion(input: ShoppingFashionInput): Promise<ShoppingSearchResult> {
+    return this.run(Operation.ShoppingFashion, ShoppingFashionInputSchema, input, (i, scope) => shoppingSearchOp(this.engine, fashionQuery(i), scope));
+  }
+
+  shoppingSimilar(input: ShoppingSimilarInput): Promise<ShoppingSimilarResult> {
+    return this.run(Operation.ShoppingSimilar, ShoppingSimilarInputSchema, input, (i, scope) => shoppingSimilarOp(this.engine, i, scope));
   }
 
   cryptoMarket(input: CryptoMarketInput): Promise<CryptoMarketResult> {
@@ -170,14 +180,11 @@ export class Mcpy implements McpyApi {
     const span = telemetry.startSpan(SpanName.Operation, {}, this.context.parent);
     const reads = new CacheReads();
     const meter = new SpendMeter(this.context.spendLimit, (err) =>
-      telemetry.log(LogLevel.Error, "spending limit unavailable, allowing paid sources", { [Attr.Reason]: err instanceof Error ? err.message : String(err) }, span.context),
+      telemetry.log(LogLevel.Error, "spending limit unavailable", { [Attr.Reason]: err instanceof Error ? err.message : String(err) }, span.context),
     );
     try {
       const parsed = schema.safeParse(raw);
-      if (!parsed.success) {
-        const details = parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`);
-        throw new McpyError(ErrorCode.InvalidInput, "invalid input", details);
-      }
+      if (!parsed.success) throw invalidInput(parsed.error);
       const target = targetAttributes(parsed.data);
       span.setAttributes(target);
       const { result, served, outputChars } = await fn(parsed.data, {
@@ -239,7 +246,8 @@ export class Mcpy implements McpyApi {
   /** Report what the operation spent to the caller's limit, off the request path when possible. */
   private async recordSpend(meter: SpendMeter, telemetry: Telemetry, parent: SpanContext): Promise<void> {
     const limit = this.context.spendLimit;
-    if (!limit || meter.spentUsd <= 0) return;
+    // A taken limit already counted every attempt.
+    if (!limit || "take" in limit || meter.spentUsd <= 0) return;
     const write = limit.record(meter.spentUsd).catch((err: unknown) => {
       telemetry.log(LogLevel.Error, "could not record spending", { [Attr.CostUsd]: meter.spentUsd, [Attr.Reason]: err instanceof Error ? err.message : String(err) }, parent);
     });

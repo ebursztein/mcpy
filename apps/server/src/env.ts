@@ -10,6 +10,10 @@ import type { AnalyticsDatasetLike } from "mcpy/telemetry";
 import { z } from "zod";
 import type { BrowserBindingLike } from "./browser.js";
 import type { BudgetNamespaceLike } from "./budget.js";
+import { AccountsVars } from "./accounts/config.js";
+import type { EmailBinding } from "./accounts/email.js";
+import { ClientToolSchema } from "./clients.js";
+import { boolVar, csv, intVar, secret, usd } from "./env-vars.js";
 import type { WorkerLoaderLike } from "./scripts.js";
 
 export interface RateLimiterLike {
@@ -33,6 +37,12 @@ export interface Env {
   BUDGET?: BudgetNamespaceLike;
   /** One Durable Object holding every client's call log (see usage/log.ts). */
   USAGE?: BudgetNamespaceLike;
+  /** Signed-in people: accounts, sessions, keys (accounts/); without it there is no sign-in. */
+  ACCOUNTS?: D1Database;
+  /** Sends people email (accounts/email.ts); without it none is sent. */
+  EMAIL?: EmailBinding;
+  /** The website's built pages (apps/web); without it the server serves none. */
+  ASSETS?: { fetch(request: Request): Promise<Response> };
   /** Runs fetch scripts; without it, fetch rejects `script`. */
   LOADER?: WorkerLoaderLike;
   /** Browser Rendering: enables the cloudflare_browser page provider with no API token. */
@@ -42,31 +52,6 @@ export interface Env {
   [key: string]: unknown;
 }
 
-/** Comma-separated list; `fallback` applies when the var is unset or empty. */
-const csv = <T extends z.ZodType<unknown, string>>(item: T, fallback: z.output<T>[] = []) =>
-  z
-    .string()
-    .optional()
-    .transform((v) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean))
-    .pipe(z.array(item))
-    .transform((list) => (list.length ? list : fallback));
-
-const intVar = (min: number, max: number, fallback: number) =>
-  z
-    .string()
-    .optional()
-    .transform((v) => (v === undefined || v === "" ? fallback : Number(v)))
-    .pipe(z.number().int().min(min).max(max));
-
-const boolVar = z
-  .enum(["true", "false"])
-  .optional()
-  .transform((v) => v === "true");
-
-const secret = z.string().min(1).optional();
-
-/** Estimated USD per UTC day; unset means no cap. */
-const usd = z.coerce.number().min(0).max(10_000);
 const UNLIMITED = "unlimited";
 
 /** `name:usd` overrides, comma separated; `name:unlimited` exempts a client. */
@@ -109,6 +94,9 @@ const otlpHeaders = z
 export const EnvSchema = z.object({
   // Access
   MCPY_CLIENTS: z.string().optional(),
+  /** The tools a user (or admin) client may be given, comma separated; unset: every tool. */
+  USER_TOOLS: csv(ClientToolSchema),
+  ADMIN_TOOLS: csv(ClientToolSchema),
   ALLOW_ANONYMOUS: boolVar,
   ALLOWED_HOSTNAMES: csv(z.string().min(1)),
   /** Browser origins allowed to call /mcp (e.g. a web MCP client's host). */
@@ -149,6 +137,9 @@ export const EnvSchema = z.object({
   ALERT_COOLDOWN_SECONDS: intVar(60, 7 * 86_400, 21_600),
   /** Percent of a client's daily cap at which it gets a "running low" alert (100 turns it off). */
   CAP_WARNING_PERCENT: intVar(1, 100, 80),
+
+  // Accounts: sign-in, people and their budgets (accounts/config.ts)
+  ...AccountsVars,
 
   // User agent
   DEFAULT_USER_AGENT: UserAgentProfileSchema.default(UserAgentProfile.Default),

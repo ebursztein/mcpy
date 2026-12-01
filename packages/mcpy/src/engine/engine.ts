@@ -2,7 +2,7 @@ import { AttemptOutcome, CacheStatus, ErrorCode, LogLevel, SearchMode, type User
 import { McpyError } from "../errors.js";
 import type { HttpClient } from "../http/client.js";
 import { resolveUserAgent, type UserAgentConfig } from "../http/user-agents.js";
-import type { FetchedPage, FoundPage, PageProvider, PageRequest, ProviderCall, SearchProvider, SearchRequest } from "../providers/types.js";
+import type { FetchedPage, PageProvider, PageRequest, ProviderCall, SearchProvider, SearchRequest } from "../providers/types.js";
 import type { PaperProvider, PaperRequest } from "../providers/paper-types.js";
 import type { CryptoProvider } from "../providers/crypto-types.js";
 import type { DecisionProvider } from "../providers/decision-types.js";
@@ -19,8 +19,9 @@ import type { CacheSpace } from "../cache/spaces.js";
 import { ListingsSpace, PageSpace, PapersSpace, SearchSpace } from "./spaces.js";
 import { runChain, type ChainProvider, type ChainResult, type Judgement } from "./chain.js";
 import { EMPTY_SEARCH_TTL_SECONDS, emptyMovesOn, searchCost } from "./judgements.js";
-import { dedupe, mergeRanked, type MergedPage } from "./merge.js";
+import type { MergedPage } from "./merge.js";
 import { capableProviders } from "./search-routing.js";
+import { runSearchMode } from "./search-modes.js";
 import { capablePaperProviders, mergePapers, type MergedPaper } from "./papers.js";
 import { fanOut } from "./fanout.js";
 import { capablePageProviders, noCapableProvider, pageCacheId, routeSite } from "./page-request.js";
@@ -100,6 +101,11 @@ export class Engine {
     return this.deps.cryptoProviders ?? [];
   }
 
+  /** The HTTP client, for operations that fetch something no provider serves (listing photos). */
+  get http(): HttpClient {
+    return this.deps.http;
+  }
+
   get stockProviders(): StockProvider[] {
     return this.deps.stockProviders ?? [];
   }
@@ -167,7 +173,7 @@ export class Engine {
     const id = await hashedId(identity);
     const ttl = (hits: MergedPage[]) => (hits.length ? this.deps.limits.searchTtlSeconds : EMPTY_SEARCH_TTL_SECONDS);
     return this.cached(SearchSpace, id, ttl, maxAgeSeconds, scope, (deadlineAt) =>
-      mode === SearchMode.Thorough ? this.searchAll(providers, req, deadlineAt, scope) : this.searchFirst(providers, req, deadlineAt, scope),
+      runSearchMode(mode, providers, req, (chosen) => this.searchChain(chosen, req, deadlineAt, scope), this.deps.limits.thoroughGraceMs),
     );
   }
 
@@ -180,16 +186,6 @@ export class Engine {
       cost: searchCost(req),
       ...this.chainCommon(deadlineAt, scope),
     });
-  }
-
-  private async searchFirst(providers: SearchProvider[], req: SearchRequest, deadlineAt: number, scope: CallScope): Promise<ChainResult<MergedPage[]>> {
-    const result = await this.searchChain(providers, req, deadlineAt, scope);
-    return { ...result, value: dedupe(result.value, req.limit) };
-  }
-
-  private async searchAll(providers: SearchProvider[], req: SearchRequest, deadlineAt: number, scope: CallScope): Promise<ChainResult<MergedPage[]>> {
-    const merge = (lists: FoundPage[][]) => mergeRanked(lists, req.limit);
-    return fanOut(providers, (p) => this.searchChain([p], req, deadlineAt, scope), merge, this.deps.limits.thoroughGraceMs, searchCost(req));
   }
 
   /** Paper search: same modes as web search, merged by DOI, arXiv id or title. */

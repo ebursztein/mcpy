@@ -1,7 +1,7 @@
 /**
  * Where each site stands between calls. next_cursor carries one position per
  * site, so nothing is skipped: rows a call could not return (max_results)
- * come first on the next call, product pages are walked max_products at a
+ * come first on the next call, product pages are walked a few at a
  * time before the site's next search page, and cursor-paged sites keep their
  * own token. Re-reading a page is a cache hit within max_age.
  */

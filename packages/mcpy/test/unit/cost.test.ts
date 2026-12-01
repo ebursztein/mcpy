@@ -12,10 +12,8 @@ describe("what a call cost", () => {
     const meter = new SpendMeter({ allows: async () => (asked++, true), record: async () => undefined });
     const a = meter.part();
     const b = meter.part();
-    a.spend(0.002);
-    b.spend(0.001);
-    expect(await a.mayPay()).toBe(true);
-    expect(await b.mayPay()).toBe(true);
+    await a.pay(0.002);
+    await b.pay(0.001);
     expect(asked).toBe(1);
     expect([a.spentUsd, b.spentUsd, meter.spentUsd]).toEqual([0.002, 0.001, 0.003]);
   });

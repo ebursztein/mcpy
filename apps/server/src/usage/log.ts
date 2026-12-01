@@ -6,8 +6,10 @@
  */
 
 import { z } from "zod";
+import { analytics, keyUsage } from "./analytics.js";
+import { addToRollups, migrateRollups, moveRollups, trimRollups } from "./rollup.js";
 import { stacks } from "./stacks.js";
-import { CallRowSchema, RETENTION_DAYS, UsageLogInputSchema, UsageInputSchema, type CallRow, type Group, type UsageLogInput } from "./schema.js";
+import { AnalyticsInputSchema, CallRowSchema, RETENTION_DAYS, UsageLogInputSchema, UsageInputSchema, type CallRow, type Group, type UsageLogInput } from "./schema.js";
 
 /** The SQL calls this module makes (Durable Object `storage.sql`, or node:sqlite in tests). */
 export interface SqlLike {
@@ -29,10 +31,21 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS backends (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)",
   "CREATE INDEX IF NOT EXISTS calls_client_time ON calls (client, time)",
   "CREATE INDEX IF NOT EXISTS calls_time ON calls (time)",
+  // Holds the row id too: a client's newest rows without sorting all of them.
+  "CREATE INDEX IF NOT EXISTS calls_client ON calls (client)",
+];
+
+/** Columns added after the table first shipped: added in place, once. */
+const ADDED_COLUMNS: readonly [name: string, type: string][] = [
+  ["error_detail", "TEXT"],
+  ["key_label", "TEXT"],
 ];
 
 export function migrate(sql: SqlLike): void {
   for (const statement of SCHEMA) sql.exec(statement);
+  const have = new Set(sql.exec("PRAGMA table_info(calls)").toArray().map((c) => String(c["name"])));
+  for (const [name, type] of ADDED_COLUMNS) if (!have.has(name)) sql.exec(`ALTER TABLE calls ADD COLUMN ${name} ${type}`);
+  migrateRollups(sql);
 }
 
 const nul = (v: unknown) => (v === undefined ? null : v);
@@ -45,22 +58,24 @@ function backendId(sql: SqlLike, name: string | undefined): number | null {
 }
 
 export function insertRows(sql: SqlLike, rows: readonly CallRow[], now = Date.now()): void {
-  for (const raw of rows) {
-    const r = CallRowSchema.parse(raw);
+  const parsed = rows.map((raw) => CallRowSchema.parse(raw));
+  addToRollups(sql, parsed);
+  for (const r of parsed) {
     sql.exec(
-      `INSERT INTO calls (time, client, call_id, tool, query, domain, store, search_type, args, transport, backend_id, status, error, cache, cache_hit, attempts, duration_ms, cost_usd, results)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      Date.parse(r.time), r.client, r.call_id, r.tool, nul(r.query), nul(r.domain), nul(r.store), nul(r.search_type), JSON.stringify(r.args), nul(r.transport),
-      backendId(sql, r.backend), r.status, nul(r.error), nul(r.cache), r.cache_hit ? 1 : 0, nul(r.attempts), r.duration_ms, r.cost_usd, nul(r.results),
+      `INSERT INTO calls (time, client, key_label, call_id, tool, query, domain, store, search_type, args, transport, backend_id, status, error, error_detail, cache, cache_hit, attempts, duration_ms, cost_usd, results)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      Date.parse(r.time), r.client, nul(r.key_label), r.call_id, r.tool, nul(r.query), nul(r.domain), nul(r.store), nul(r.search_type), JSON.stringify(r.args), nul(r.transport),
+      backendId(sql, r.backend), r.status, nul(r.error), nul(r.error_detail), nul(r.cache), r.cache_hit ? 1 : 0, nul(r.attempts), r.duration_ms, r.cost_usd, nul(r.results),
     );
   }
   sql.exec("DELETE FROM calls WHERE time < ?", now - RETENTION_DAYS * DAY_MS);
+  trimRollups(sql, now);
 }
 
 /** UTC midnight `days - 1` days before `now`. */
 export const periodStart = (now: number, days: number) => Math.floor(now / DAY_MS) * DAY_MS - (days - 1) * DAY_MS;
 
-function scope(client: string, since: number): { where: string; bindings: unknown[] } {
+export function scope(client: string, since: number): { where: string; bindings: unknown[] } {
   return client === ALL_CLIENTS ? { where: "time >= ?", bindings: [since] } : { where: "client = ? AND time >= ?", bindings: [client, since] };
 }
 
@@ -82,7 +97,7 @@ const toGroup = (r: Record<string, unknown>): Group => ({
   avg_ms: Number(r["avg_ms"] ?? 0),
 });
 
-function groupBy(sql: SqlLike, by: string, client: string, since: number, order = "cost_usd DESC, calls DESC", limit = 50): Group[] {
+export function groupBy(sql: SqlLike, by: string, client: string, since: number, order = "cost_usd DESC, calls DESC", limit = 50): Group[] {
   const s = scope(client, since);
   return sql
     .exec(`SELECT ${by} AS key, ${GROUP_COLUMNS} FROM ${FROM} WHERE ${s.where} AND ${by} IS NOT NULL GROUP BY key ORDER BY ${order} LIMIT ${limit}`, ...s.bindings)
@@ -111,10 +126,11 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
 
 /** The newest rows matching the filters. */
-export function readLog(sql: SqlLike, client: string, input: UsageLogInput, now = Date.now(), admin = false): { calls: CallRow[]; more: boolean } {
-  const s = scope(client, periodStart(now, input.days));
-  const where = [s.where];
-  const bindings = [...s.bindings];
+export function readLog(sql: SqlLike, client: string, input: UsageLogInput, now = Date.now(), admin = false): { calls: CallRow[]; more: boolean; next_before?: number } {
+  // Newest first is by row id. The + keeps SQLite from reading the period by time and sorting it all.
+  const since = periodStart(now, input.days);
+  const where = client === ALL_CLIENTS ? ["+time >= ?"] : ["client = ?", "+time >= ?"];
+  const bindings: unknown[] = client === ALL_CLIENTS ? [since] : [client, since];
   const add = (clause: string, ...values: unknown[]) => {
     where.push(clause);
     bindings.push(...values);
@@ -127,8 +143,12 @@ export function readLog(sql: SqlLike, client: string, input: UsageLogInput, now 
   if (input.paid_only) where.push("cost_usd > 0");
   if (input.errors_only) where.push("status IN ('error', 'failed')");
   if (input.cache_hits_only) where.push("cache_hit = 1");
+  if (input.key_label) add("key_label = ?", input.key_label);
+  if (input.before !== undefined) add("calls.id < ?", input.before);
   const rows = sql.exec(`SELECT calls.*, backends.name AS backend FROM ${FROM} WHERE ${where.join(" AND ")} ORDER BY calls.id DESC LIMIT ?`, ...bindings, input.limit + 1).toArray();
-  return { calls: rows.slice(0, input.limit).map((r) => fromSql(r, admin)), more: rows.length > input.limit };
+  const more = rows.length > input.limit;
+  const page = rows.slice(0, input.limit);
+  return { calls: page.map((r) => fromSql(r, admin)), more, ...(more ? { next_before: Number(page.at(-1)!["id"]) } : {}) };
 }
 
 function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
@@ -136,6 +156,7 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
   return CallRowSchema.parse({
     time: new Date(Number(r["time"])).toISOString(),
     client: r["client"],
+    ...opt("key_label"),
     call_id: r["call_id"],
     tool: r["tool"],
     ...opt("query"),
@@ -148,6 +169,7 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
     ...(admin ? opt("backend") : {}),
     status: r["status"],
     ...opt("error"),
+    ...opt("error_detail"),
     ...opt("cache"),
     cache_hit: r["cache_hit"] === 1,
     ...opt("attempts"),
@@ -157,10 +179,20 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
   });
 }
 
-export const LogPath = { Add: "/add", Summary: "/summary", Log: "/log", Stacks: "/stacks" } as const;
+export const LogPath = { Add: "/add", Summary: "/summary", Log: "/log", Stacks: "/stacks", Analytics: "/analytics", Move: "/move", Keys: "/keys" } as const;
 const AddSchema = z.object({ rows: z.array(CallRowSchema).min(1).max(100) });
 const SummarySchema = UsageInputSchema.extend({ client: z.string().min(1).max(64), now: z.number(), admin: z.boolean().default(false) });
 const LogSchema = UsageLogInputSchema.extend({ client: z.string().min(1).max(64), now: z.number(), admin: z.boolean().default(false) });
+
+const AnalyticsQuerySchema = AnalyticsInputSchema.extend({ client: z.string().min(1).max(64), now: z.number() });
+const KeysSchema = z.object({ client: z.string().min(1).max(64) });
+const MoveSchema = z.object({ from: z.string().min(1).max(64), to: z.string().min(1).max(64) });
+
+/** File `from`'s rows under `to`; the key they came with becomes from, or from-label. */
+export function moveRows(sql: SqlLike, from: string, to: string): void {
+  sql.exec("UPDATE calls SET key_label = CASE WHEN key_label IS NULL THEN client ELSE substr(client || '-' || key_label, 1, 64) END, client = ? WHERE client = ?", to, from);
+  moveRollups(sql, from, to);
+}
 
 /** The Durable Object: one instance (named "calls") for every client. */
 export class UsageLog {
@@ -185,6 +217,20 @@ export class UsageLog {
     if (path === LogPath.Stacks) {
       const q = SummarySchema.safeParse(body);
       return q.success ? Response.json(stacks(sql, periodStart(q.data.now, q.data.days))) : new Response("bad query", { status: 400 });
+    }
+    if (path === LogPath.Analytics) {
+      const q = AnalyticsQuerySchema.safeParse(body);
+      return q.success ? Response.json(analytics(sql, q.data.client, q.data, q.data.now)) : new Response("bad query", { status: 400 });
+    }
+    if (path === LogPath.Keys) {
+      const q = KeysSchema.safeParse(body);
+      return q.success ? Response.json(keyUsage(sql, q.data.client)) : new Response("bad query", { status: 400 });
+    }
+    if (path === LogPath.Move) {
+      const move = MoveSchema.safeParse(body);
+      if (!move.success) return new Response("bad move", { status: 400 });
+      moveRows(sql, move.data.from, move.data.to);
+      return Response.json({ ok: true });
     }
     if (path === LogPath.Log) {
       const q = LogSchema.safeParse(body);

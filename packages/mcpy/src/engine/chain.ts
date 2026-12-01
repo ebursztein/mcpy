@@ -87,6 +87,12 @@ function reasonOf(err: unknown): { code: string; message: string } {
 }
 
 /** Settle at the attempt timeout even if the provider ignores its signal. */
+/**
+ * No source answers in less: an attempt with no more time than this is not started (nor paid for).
+ * Timers may also fire a millisecond before the clock reaches the deadline.
+ */
+const MIN_ATTEMPT_MS = 5;
+
 function bounded<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new ProviderFailure(ErrorCode.Timeout, "attempt timed out"));
@@ -118,14 +124,14 @@ export async function runChain<P extends ChainProvider, T>(o: ChainOptions<P, T>
 
   for (const provider of o.providers) {
     const remaining = o.deadlineAt - Date.now();
-    if (remaining <= 0) break;
+    if (remaining < MIN_ATTEMPT_MS) break;
     if (!allOpen && o.breaker.isOpen(provider.id)) {
       attempts.push({ provider: provider.id, outcome: AttemptOutcome.Skipped, reason: "circuit open", publicReason: "circuit open", latencyMs: 0 });
       continue;
     }
 
     const cost = o.cost?.(provider) ?? provider.costPerCall;
-    if (cost > 0 && o.meter && !(await o.meter.mayPay())) {
+    if (cost > 0 && o.meter && !(await o.meter.pay(cost))) {
       attempts.push({ provider: provider.id, outcome: AttemptOutcome.Skipped, reason: OVER_BUDGET, publicReason: OVER_BUDGET, latencyMs: 0 });
       continue;
     }
@@ -134,7 +140,6 @@ export async function runChain<P extends ChainProvider, T>(o: ChainOptions<P, T>
     const started = Date.now();
     const span = o.telemetry.startSpan(SpanName.Attempt, { ...o.attributes, [Attr.Provider]: provider.id, [Attr.CostUsd]: cost }, o.parent);
     costUsd += cost;
-    o.meter?.spend(cost);
     try {
       const signal = AbortSignal.timeout(timeoutMs);
       const value = await bounded(o.attempt(provider, signal, timeoutMs, span.context), signal);
@@ -175,7 +180,7 @@ export async function runChain<P extends ChainProvider, T>(o: ChainOptions<P, T>
   if (attempts.some((a) => a.publicReason === OVER_BUDGET)) {
     throw new McpyError(ErrorCode.BudgetExceeded, "spending limit reached: paid sources are paused for this client, and the free ones could not answer", summary);
   }
-  const timedOut = Date.now() >= o.deadlineAt;
+  const timedOut = o.deadlineAt - Date.now() < MIN_ATTEMPT_MS;
   throw new McpyError(
     timedOut ? ErrorCode.Timeout : ErrorCode.UpstreamFailed,
     timedOut ? "deadline exceeded before any source succeeded" : "every source failed for this request",

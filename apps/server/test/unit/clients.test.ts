@@ -51,8 +51,8 @@ describe("parseClients", () => {
     expect(parseError(`ok:${KEY_B},${name}:${KEY_A}`).message).toContain("entry 2");
   });
 
-  it("rejects duplicate names", () => {
-    expect(parseError(`alice:${KEY_A},alice:${KEY_B}`).message).toContain("duplicate");
+  it("rejects two unlabeled keys for one name, asking for labels", () => {
+    expect(parseError(`alice:${KEY_A},alice:${KEY_B}`).message).toContain("give each its own label");
   });
 
   // Regression (Fable #14): keys may contain ":"; only a trailing ":user" or

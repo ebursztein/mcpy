@@ -9,8 +9,9 @@ import { asiaSites } from "./asia/index.js";
 import { cardSites } from "./cards/index.js";
 import { ebaySites } from "./ebay/index.js";
 import { europeSites } from "./europe/index.js";
+import { fashionSites } from "./fashion/index.js";
 import type { ShoppingSite } from "./types.js";
 
-export const ALL_SITES: readonly ShoppingSite[] = [...ebaySites, ...cardSites, ...europeSites, ...asiaSites, ...americasSites];
+export const ALL_SITES: readonly ShoppingSite[] = [...ebaySites, ...cardSites, ...europeSites, ...asiaSites, ...americasSites, ...fashionSites];
 
 export const SITES: Readonly<Partial<Record<Marketplace, ShoppingSite>>> = Object.fromEntries(ALL_SITES.map((s) => [s.key, s]));

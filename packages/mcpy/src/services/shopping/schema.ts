@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import { enumOf, ErrorCodeSchema } from "../../enums.js";
+import { strictInput } from "../../api/input.js";
 import { maxAgeField, ResultMetaSchema } from "../../schemas.js";
 import {
   CountrySchema,
@@ -22,6 +23,7 @@ import {
   TimestampSchema,
   UrlSchema,
 } from "../common.js";
+import { ColorSchema, fashionShape, FashionGradeSchema, GradeBasisSchema, SizeSystemSchema } from "./fashion-schema.js";
 import { MarketplaceSchema } from "./marketplace.js";
 
 const condition = enumOf({ New: "new", OpenBox: "open_box", Refurbished: "refurbished", Used: "used", ForParts: "for_parts" } as const);
@@ -85,38 +87,69 @@ export type MatchStatus = z.infer<typeof MatchStatusSchema>;
 export const MAX_LISTINGS = 60;
 export const MAX_SEARCH_DETAILS = 10;
 
-export const ShoppingSearchInputSchema = z
-  .object({
-    marketplaces: enumSet(MarketplaceSchema, 10).describe("Sites to search; each key is one domain with its own currency, e.g. ebay_de, leboncoin, yahoo_auctions, cardmarket"),
-    query: z.string().trim().min(1).max(300).describe("As a seller would write it, in the site's language (リザードン, Glurak)"),
-    sort: ShoppingSortSchema.default(ShoppingSort.Newest).describe("A site that cannot sort this way reports sort in ignored"),
-    min_price: z.number().nonnegative().optional().describe("In each site's own currency; applied by the site or by mcpy on the rows"),
-    max_price: z.number().positive().optional(),
-    condition: enumSet(ConditionSchema, 5).optional(),
-    game: GameSchema.optional().describe("Trading cards: which game to search on card sites (default: each site's main game); sites without it report unsupported"),
-    card_condition: CardConditionSchema.optional().describe("Trading cards: this grade or better"),
-    language: enumSet(LanguageSchema, 10).optional().describe("Trading cards: only cards printed in these languages"),
-    format: enumSet(ListingFormatSchema, 4).optional(),
-    seller_country: enumSet(CountrySchema, 10).optional().describe("Only items located in these countries (applied by the site, or by mcpy on rows that state a country)"),
-    seller: z.string().trim().min(1).max(100).optional().describe("Only this seller's listings, by the name the site shows"),
-    category: z.string().trim().min(1).max(50).optional().describe("The site's own category id, as facets list it; sites without categories report it in ignored"),
-    attributes: z
-      .record(z.string().trim().min(1).max(100), z.array(z.string().trim().min(1).max(100)).min(1).max(10))
-      .refine((a) => Object.keys(a).length >= 1 && Object.keys(a).length <= 10, { message: "1 to 10 attributes" })
-      .optional()
-      .describe('Item specifics as the site names them, as facets list them, any value matching, e.g. {"Grade": ["10", "9.5"]}. Sites without them report attributes in ignored'),
-    facets: z.boolean().default(false).describe("Also report each site's categories and item specifics with counts, from the sites that state them (to pick category and attributes)"),
-    title_match: TitleMatchSchema.default(TitleMatch.Auto).describe(
-      "Rows whose title lacks the query are dropped: all_words (every word), phrase (the words together, in order), any (the site's own matching). auto: all_words on sites that match loosely, any elsewhere",
-    ),
-    wanted: z.string().trim().min(1).max(500).optional().describe("What counts as a match, in a phrase that completes 'Is this listing ...?', e.g. \"a complete PS5 Pro console, not an accessory, cover or another model\". Scores are better with it"),
-    min_match: z.number().min(0).max(1).optional().describe("Drop listings whose match is below this, e.g. 0.3; unscored ones are kept"),
-    max_results: z.number().int().min(1).max(MAX_LISTINGS).default(MAX_LISTINGS).describe("Listings in total for this call"),
-    max_products: z.number().int().min(1).max(10).default(3).describe("Card sites and shops: product pages to open for their sellers' listings (one fetch each)"),
-    cursor: z.string().min(1).max(MAX_CURSOR_CHARS).optional().describe("next_cursor from the previous call, with the same other inputs. A site that failed or timed out on its first page is not in it: search again without a cursor to retry it"),
-    max_age: maxAgeField(900),
-  })
-  .refine((s) => s.min_price === undefined || s.max_price === undefined || s.min_price <= s.max_price, { message: "min_price is above max_price", path: ["min_price"] });
+/**
+ * Every shopping search tool runs the same service on one query. Each tool's
+ * public input is a slice of it: shopping_search the generic filters,
+ * shopping_cards those plus the trading-card ones (cards.ts). A part no tool
+ * exposes stays out of every public schema.
+ */
+export const searchShape = {
+  marketplaces: enumSet(MarketplaceSchema, 10).describe("Sites to search; each key is one domain with its own currency, e.g. ebay_de, leboncoin, yahoo_auctions, cardmarket"),
+  query: z.string().trim().min(1).max(300).describe("As a seller would write it, in the site's language (リザードン, Glurak)"),
+  sort: ShoppingSortSchema.default(ShoppingSort.Newest).describe("A site that cannot sort this way reports sort in ignored"),
+  min_price: z.number().nonnegative().optional().describe("In each site's own currency; applied by the site or by mcpy on the rows"),
+  max_price: z.number().positive().optional(),
+  condition: enumSet(ConditionSchema, 5).optional(),
+  format: enumSet(ListingFormatSchema, 4).optional(),
+  seller_country: enumSet(CountrySchema, 10).optional().describe("Only items located in these countries (applied by the site, or by mcpy on rows that state a country)"),
+  seller: z.string().trim().min(1).max(100).optional().describe("Only this seller's listings, by the name the site shows"),
+  category: z.string().trim().min(1).max(50).optional().describe("The site's own category id, as facets list it; sites without categories report it in ignored"),
+  attributes: z
+    .record(z.string().trim().min(1).max(100), z.array(z.string().trim().min(1).max(100)).min(1).max(10))
+    .refine((a) => Object.keys(a).length >= 1 && Object.keys(a).length <= 10, { message: "1 to 10 attributes" })
+    .optional()
+    .describe('Item specifics as the site names them, as facets list them, any value matching, e.g. {"Grade": ["10", "9.5"]}. Sites without them report attributes in ignored'),
+  facets: z.boolean().default(false).describe("Also report each site's categories and item specifics with counts, from the sites that state them (to pick category and attributes)"),
+  title_match: TitleMatchSchema.default(TitleMatch.Auto).describe(
+    "Rows whose title lacks the query are dropped: all_words (every word), phrase (the words together, in order), any (the site's own matching). auto: all_words on sites that match loosely, any elsewhere",
+  ),
+  wanted: z.string().trim().min(1).max(500).optional().describe("What counts as a match, in a phrase that completes 'Is this listing ...?', e.g. \"a complete PS5 Pro console, not an accessory, cover or another model\". Scores are better with it"),
+  min_match: z.number().min(0).max(1).optional().describe("Drop listings whose match is below this, e.g. 0.3; unscored ones are kept"),
+  max_results: z.number().int().min(1).max(MAX_LISTINGS).default(MAX_LISTINGS).describe("Listings in total for this call"),
+  cursor: z.string().min(1).max(MAX_CURSOR_CHARS).optional().describe("next_cursor from the previous call, with the same other inputs. A site that failed or timed out on its first page is not in it: search again without a cursor to retry it"),
+  max_age: maxAgeField(900),
+};
+
+/** The trading-card parts; only shopping_cards takes them. */
+export const cardShape = {
+  game: GameSchema.optional().describe("Which game to search on card sites (default: each site's main game); sites without it report unsupported"),
+  card_condition: CardConditionSchema.optional().describe("This grade or better"),
+  language: enumSet(LanguageSchema, 10).optional().describe("Only cards printed in these languages"),
+};
+
+/** Parameters shopping_search refuses with a pointer to the tool that takes them. */
+const USE_CARDS = "unsupported here, use shopping_cards";
+const USE_FASHION = "unsupported here, use shopping_fashion";
+export const VERTICAL_HINTS: Readonly<Record<string, string>> = {
+  game: USE_CARDS,
+  card_condition: USE_CARDS,
+  language: USE_CARDS,
+  grade: USE_FASHION,
+  size: USE_FASHION,
+  size_system: USE_FASHION,
+  color: USE_FASHION,
+  max_products: "removed, product pages are opened a few per site per call",
+};
+
+export function priceOrder<T extends { min_price?: number | undefined; max_price?: number | undefined }>(s: T): boolean {
+  return s.min_price === undefined || s.max_price === undefined || s.min_price <= s.max_price;
+}
+export const PRICE_ORDER = { message: "min_price is above max_price", path: ["min_price"] };
+
+export const ShoppingSearchInputSchema = strictInput(searchShape, VERTICAL_HINTS).refine(priceOrder, PRICE_ORDER);
+
+/** What the shopping service runs; every search tool's parsed input is one. */
+const ShoppingQuerySchema = z.object({ ...searchShape, ...cardShape, ...fashionShape });
 
 export const SellerSchema = z.object({
   name: z.string().min(1).max(200),
@@ -169,6 +202,12 @@ export const ListingSchema = z.object({
     .describe("The store showed a listing from another country in its own currency or with its own taxes; the seller's own price may differ"),
   image: UrlSchema.optional(),
   match: z.number().min(0).max(1).optional().describe("How likely the listing is the product searched for, from what the seller states; not whether it is genuine"),
+  brand: z.string().min(1).max(100).optional(),
+  grade: FashionGradeSchema.optional().describe("Resale grade, as the store or the seller states it"),
+  grade_basis: GradeBasisSchema.optional(),
+  sizes: z.array(z.string().min(1).max(30)).max(30).optional().describe("Sizes as the store states them; for a shop, those in stock"),
+  size_system: SizeSystemSchema.optional(),
+  colors: z.array(ColorSchema).max(5).optional(),
   details: SearchDetailsSchema.optional(),
 });
 export type Listing = z.infer<typeof ListingSchema>;
@@ -207,21 +246,6 @@ export const ShoppingSearchResultSchema = z.object({
   meta: ResultMetaSchema,
 });
 
-export const ShoppingItemInputSchema = z.object({
-  url: UrlSchema.describe("A listing url from shopping_search"),
-  max_age: maxAgeField(900),
-});
-
-export const ShoppingItemResultSchema = ListingSchema.omit({ details: true, match: true }).extend({
-  description: z.string().max(10_000).optional(),
-  images: z.array(UrlSchema).max(24).optional(),
-  details: z.record(z.string().min(1).max(100), z.string().max(500)).optional(),
-  observed_at: TimestampSchema,
-  meta: ResultMetaSchema,
-});
-
 export type ShoppingSearchInput = z.input<typeof ShoppingSearchInputSchema>;
-export type ShoppingSearchQuery = z.infer<typeof ShoppingSearchInputSchema>;
+export type ShoppingSearchQuery = z.infer<typeof ShoppingQuerySchema>;
 export type ShoppingSearchResult = z.infer<typeof ShoppingSearchResultSchema>;
-export type ShoppingItemInput = z.input<typeof ShoppingItemInputSchema>;
-export type ShoppingItemResult = z.infer<typeof ShoppingItemResultSchema>;

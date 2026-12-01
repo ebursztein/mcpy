@@ -5,15 +5,16 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
-import { ErrorCode, McpyError } from "mcpy";
+import { advertised, ErrorCode, invalidInput, McpyError } from "mcpy";
 import { z } from "zod";
 import { secondsUntilReset, spendingReport, spentToday, type BudgetNamespaceLike, type BudgetStub } from "../budget.js";
-import { ClientRole, type Client } from "../clients.js";
+import { ClientRole, isPersonName, mayUse, UsageTool, type Client } from "../clients.js";
+import { AnalyticsSchema, KeyUsageSchema, type Analytics, type KeyUsage } from "./analytics.js";
 import { ALL_CLIENTS, LogPath, periodStart } from "./log.js";
-import { UsageInputSchema, UsageLogInputSchema, UsageLogResultSchema, UsageResultSchema, type CallRow, type UsageLogResult, type UsageResult } from "./schema.js";
+import { type AnalyticsInput, DashboardInputSchema, UsageInputSchema, UsageLogInputSchema, UsageLogResultSchema, UsageResultSchema, type CallRow, type UsageLogResult, type UsageResult } from "./schema.js";
 
 export const UsageRoute = { Summary: "/v1/usage", Log: "/v1/usage/log", Dashboard: "/v1/admin/dashboard" } as const;
-export const UsageTool = { Summary: "usage", Log: "usage_log" } as const;
+export { UsageTool };
 /** The single UsageLog object's name. */
 const LOG_OBJECT = "calls";
 const ORIGIN = "https://usage.internal";
@@ -26,7 +27,7 @@ export interface UsageDeps {
   budget?: BudgetNamespaceLike;
   /** Every configured client name (an admin may only ask about these). */
   clients: readonly string[];
-  capFor: (client: string) => number | undefined;
+  capFor: (client: string) => number | undefined | Promise<number | undefined>;
   now?: () => Date;
 }
 
@@ -43,17 +44,18 @@ export async function writeRows(ns: BudgetNamespaceLike, rows: CallRow[]): Promi
   if (rows.length) await ask(ns, LogPath.Add, { rows });
 }
 
-function whose(caller: Client, asked: string | undefined, deps: UsageDeps): string {
+/** Whose usage a caller may see: their own, or for an admin the client asked for. */
+export function whose(caller: Client, asked: string | undefined, deps: UsageDeps): string {
   if (asked === undefined || asked === caller.name) return caller.name;
   if (caller.role !== ClientRole.Admin) throw new McpyError(ErrorCode.Forbidden, "only admin clients can see another client's usage");
-  if (asked !== ALL_CLIENTS && !deps.clients.includes(asked)) throw new McpyError(ErrorCode.NotFound, `no client named ${asked}`);
+  if (asked !== ALL_CLIENTS && !isPersonName(asked) && !deps.clients.includes(asked)) throw new McpyError(ErrorCode.NotFound, `no client named ${asked}`);
   return asked;
 }
 
 function parse<S extends z.ZodType>(schema: S, raw: unknown): z.infer<S> {
   const r = schema.safeParse(raw);
   if (r.success) return r.data;
-  throw new McpyError(ErrorCode.InvalidInput, "invalid input", r.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`));
+  throw invalidInput(r.error);
 }
 
 const round = (usd: number) => Math.round(usd * 10_000) / 10_000;
@@ -66,7 +68,7 @@ export async function usageSummary(caller: Client, raw: unknown, deps: UsageDeps
   let today: UsageResult["today"];
   if (client !== ALL_CLIENTS && deps.budget) {
     const spent = await spentToday(deps.budget, client, now);
-    const cap = deps.capFor(client);
+    const cap = await deps.capFor(client);
     today = { spent_usd: round(spent), ...(cap !== undefined ? { cap_usd: cap, remaining_usd: round(Math.max(0, cap - spent)) } : {}), resets_in_seconds: secondsUntilReset(now) };
   }
   return UsageResultSchema.parse({ client, since: new Date(periodStart(now.getTime(), input.days)).toISOString(), ...(today ? { today } : {}), ...summary });
@@ -79,10 +81,25 @@ export async function usageLogFor(caller: Client, raw: unknown, deps: UsageDeps)
   return UsageLogResultSchema.parse({ client, ...found });
 }
 
+/** What each of a client's keys and apps did in the kept history. */
+export async function keyUsageOf(client: string, log: BudgetNamespaceLike): Promise<KeyUsage[]> {
+  return z.array(KeyUsageSchema).parse(await ask(log, LogPath.Keys, { client }));
+}
+
+/** File a client's past calls under another, its name kept as the key they came with. */
+export async function moveUsage(log: BudgetNamespaceLike, from: string, to: string): Promise<void> {
+  await ask(log, LogPath.Move, { from, to });
+}
+
+/** The website's analytics of one client; the caller has checked who may see it. */
+export async function analyticsOf(client: string, input: AnalyticsInput, log: BudgetNamespaceLike, now = new Date()): Promise<Analytics> {
+  return AnalyticsSchema.parse(await ask(log, LogPath.Analytics, { ...input, client, now: now.getTime() }));
+}
+
 /** Admin only: every client's usage, the stacked breakdowns and today's spend against each cap. */
 export async function dashboardData(caller: Client, raw: unknown, deps: UsageDeps): Promise<unknown> {
   if (caller.role !== ClientRole.Admin) throw new McpyError(ErrorCode.Forbidden, "admin only");
-  const input = parse(UsageInputSchema.omit({ client: true }), raw);
+  const input = parse(DashboardInputSchema, raw);
   const now = deps.now?.() ?? new Date();
   const [summary, stacks, spending] = await Promise.all([
     usageSummary(caller, { days: input.days, client: ALL_CLIENTS }, deps),
@@ -135,29 +152,32 @@ const fail = (err: unknown): ToolResult => {
 };
 const OWN_DATA = { readOnlyHint: true, openWorldHint: false } as const;
 
+/** The caller's usage tools: each one it may use. */
 export function registerUsageTools(server: McpServer, caller: Client, deps: UsageDeps): void {
-  server.registerTool(
-    UsageTool.Summary,
-    {
-      title: "Usage",
-      description:
-        "Your mcpy usage over the last days: calls, paid calls, cache hit rate, errors, cost and time taken, by tool, domain, store, search type and day, plus today's spend against your daily cap. Use it to see what costs money.",
-      inputSchema: UsageInputSchema,
-      outputSchema: UsageResultSchema,
-      annotations: OWN_DATA,
-    },
-    async (input) => usageSummary(caller, input, deps).then((r) => ok(r, renderUsage(r)), fail),
-  );
-  server.registerTool(
-    UsageTool.Log,
-    {
-      title: "Usage Log",
-      description:
-        "Your latest mcpy calls, newest first, one row per call (per store for shopping_search): tool, query (URL or search text), args, domain, store, status, cost, cache hit, attempts and time taken. Filter by tool, domain, store, search_type, query text, paid_only, errors_only or cache_hits_only.",
-      inputSchema: UsageLogInputSchema,
-      outputSchema: UsageLogResultSchema,
-      annotations: OWN_DATA,
-    },
-    async (input) => usageLogFor(caller, input, deps).then((r) => ok(r, renderUsageLog(r)), fail),
-  );
+  if (mayUse(caller, UsageTool.Summary))
+    server.registerTool(
+      UsageTool.Summary,
+      {
+        title: "Usage",
+        description:
+          "Your mcpy usage over the last days: calls, paid calls, cache hit rate, errors, cost and time taken, by tool, domain, store, search type and day, plus today's spend against your daily cap. Use it to see what costs money.",
+        inputSchema: advertised(UsageInputSchema),
+        outputSchema: UsageResultSchema,
+        annotations: OWN_DATA,
+      },
+      async (input) => usageSummary(caller, input, deps).then((r) => ok(r, renderUsage(r)), fail),
+    );
+  if (mayUse(caller, UsageTool.Log))
+    server.registerTool(
+      UsageTool.Log,
+      {
+        title: "Usage Log",
+        description:
+          "Your latest mcpy calls, newest first, one row per call (per store for shopping_search and shopping_cards): tool, query (URL or search text), args, domain, store, status, cost, cache hit, attempts and time taken. Filter by tool, domain, store, search_type, query text, paid_only, errors_only or cache_hits_only.",
+        inputSchema: advertised(UsageLogInputSchema),
+        outputSchema: UsageLogResultSchema,
+        annotations: OWN_DATA,
+      },
+      async (input) => usageLogFor(caller, input, deps).then((r) => ok(r, renderUsageLog(r)), fail),
+    );
 }

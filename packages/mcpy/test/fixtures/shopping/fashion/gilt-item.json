@@ -1,0 +1,406 @@
+{
+  "data": {
+    "id": 335169856,
+    "name": "Bos & Co Astra Waterproof Leather Boot",
+    "displayName": "Astra Waterproof Leather Boot",
+    "brand": "BOS & CO",
+    "businessId": "1311884285",
+    "showMsrp": true,
+    "totalInventory": 15,
+    "showLowInventoryWarning": false,
+    "availableForInternationalUsers": true,
+    "msrpMin": 28000,
+    "msrpMax": 28000,
+    "listPriceMin": 12999,
+    "listPriceMax": 12999,
+    "percentOff": 53,
+    "showPercentOff": true,
+    "valueSavings": 15001,
+    "showValueSavings": true,
+    "maxPerCart": 4,
+    "isFinalSale": true,
+    "backOrderEnabled": true,
+    "boutiqueId": "278235",
+    "boutiqueBusinessId": "1033136",
+    "boutiquePhase": "live",
+    "class": "Boots",
+    "department": "Shoes",
+    "division": [
+      "Women"
+    ],
+    "type": "product",
+    "shortDescription": "",
+    "shipsMessage": "Extended delivery: Ships in 1-16 days",
+    "shipsInternationalMessage": "Ships in 1-16 business days from the warehouse.",
+    "returnMessage": "Please note: This is a Final Sale item. There are no returns.",
+    "returnsInternationalMessage": "This item is final sale. Returns may be available in select countries.",
+    "attributes": {
+      "colors": [
+        {
+          "internal_value": "black",
+          "display_value": "Black",
+          "swatch": "//asset1.ruecdn.com/images/sw/131188/1311884285_RLSW_black.jpg",
+          "images_detail": [
+            "//asset2.ruecdn.com/images/product/131188/1311884285_RLLD_1.jpg",
+            "//asset2.ruecdn.com/images/product/131188/1311884285_RLLD_2.jpg",
+            "//asset1.ruecdn.com/images/product/131188/1311884285_RLLD_3.jpg",
+            "//asset2.ruecdn.com/images/product/131188/1311884285_RLLD_4.jpg"
+          ],
+          "images_zoom": [
+            "//asset1.ruecdn.com/images/product/131188/1311884285_RLLZ_1.jpg",
+            "//asset2.ruecdn.com/images/product/131188/1311884285_RLLZ_2.jpg",
+            "//asset1.ruecdn.com/images/product/131188/1311884285_RLLZ_3.jpg",
+            "//asset2.ruecdn.com/images/product/131188/1311884285_RLLZ_4.jpg"
+          ],
+          "images_alt": [
+            "//asset1.ruecdn.com/images/product/131188/1311884285_RLLA_1.jpg",
+            "//asset1.ruecdn.com/images/product/131188/1311884285_RLLA_2.jpg",
+            "//asset2.ruecdn.com/images/product/131188/1311884285_RLLA_3.jpg",
+            "//asset1.ruecdn.com/images/product/131188/1311884285_RLLA_4.jpg"
+          ],
+          "images_tablet": [
+            "//asset2.ruecdn.com/images/product/131188/1311884285_RLLDT_1.jpg",
+            "//asset2.ruecdn.com/images/product/131188/1311884285_RLLDT_2.jpg",
+            "//asset2.ruecdn.com/images/product/131188/1311884285_RLLDT_3.jpg",
+            "//asset2.ruecdn.com/images/product/131188/1311884285_RLLDT_4.jpg"
+          ],
+          "images_tablet_hires": [
+            "//asset1.ruecdn.com/images/product/131188/1311884285_RLLDTH_1.jpg",
+            "//asset1.ruecdn.com/images/product/131188/1311884285_RLLDTH_2.jpg",
+            "//asset1.ruecdn.com/images/product/131188/1311884285_RLLDTH_3.jpg",
+            "//asset1.ruecdn.com/images/product/131188/1311884285_RLLDTH_4.jpg"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "internal_value": "36",
+          "display_value": "36"
+        },
+        {
+          "internal_value": "37",
+          "display_value": "37"
+        },
+        {
+          "internal_value": "38",
+          "display_value": "38"
+        },
+        {
+          "internal_value": "39",
+          "display_value": "39"
+        },
+        {
+          "internal_value": "40",
+          "display_value": "40"
+        },
+        {
+          "internal_value": "41",
+          "display_value": "41"
+        },
+        {
+          "internal_value": "42",
+          "display_value": "42"
+        }
+      ]
+    },
+    "gfhInfo": {
+      "showInfo": false,
+      "message": null,
+      "messageTreatment": "Warning"
+    },
+    "locations": [],
+    "sizeChart": "https://asset1.ruecdn.com/images/sizecharts/bosco_women_footwear921.png",
+    "productPage": "/p/bos-co-bos-co-astra-waterproof-leather-boot-1311884285/?productContextId=335169856",
+    "boutiqueClosingTime": 1791921600,
+    "skus": [
+      {
+        "id": "19756236",
+        "skuContextId": "1349994170",
+        "skuNumber": "13118842850004",
+        "size": "40",
+        "color": "Black",
+        "isBarEligible": true,
+        "price": 12999,
+        "msrp": 28000,
+        "percentOff": 53,
+        "showPercentOff": true,
+        "valueSavings": 15001,
+        "showValueSavings": true,
+        "shippingUpcharge": 0,
+        "inventory": 3,
+        "showLowInventoryWarning": true,
+        "features": "Color/material: black/cinza leather/tweedDesign details: black tone hardware, waterproof, front lace, tweed detail on shaft, inside zipperZipper closureModerately padded footbedRubber sole1.5in heel1in platform6in shaft11.25in boot circumferencePlease note: All measurements are approximate and were taken from a size 37; slight variations may occur.ImportedThe Boot Size Guide",
+        "highlights": "",
+        "terms": "",
+        "afterpay": {
+          "available": true,
+          "message": "Pay in 4 interest-free payments of $32.50 or monthly",
+          "helpURL": "https://www.gilt.com/help/afterpay"
+        }
+      },
+      {
+        "id": "19756238",
+        "skuContextId": "1349994172",
+        "skuNumber": "13118842850006",
+        "size": "42",
+        "color": "Black",
+        "isBarEligible": true,
+        "price": 12999,
+        "msrp": 28000,
+        "percentOff": 53,
+        "showPercentOff": true,
+        "valueSavings": 15001,
+        "showValueSavings": true,
+        "shippingUpcharge": 0,
+        "inventory": 0,
+        "showLowInventoryWarning": false,
+        "features": "Color/material: black/cinza leather/tweedDesign details: black tone hardware, waterproof, front lace, tweed detail on shaft, inside zipperZipper closureModerately padded footbedRubber sole1.5in heel1in platform6in shaft11.25in boot circumferencePlease note: All measurements are approximate and were taken from a size 37; slight variations may occur.ImportedThe Boot Size Guide",
+        "highlights": "",
+        "terms": "",
+        "afterpay": null
+      },
+      {
+        "id": "19756258",
+        "skuContextId": "1349994174",
+        "skuNumber": "13118842850005",
+        "size": "41",
+        "color": "Black",
+        "isBarEligible": true,
+        "price": 12999,
+        "msrp": 28000,
+        "percentOff": 53,
+        "showPercentOff": true,
+        "valueSavings": 15001,
+        "showValueSavings": true,
+        "shippingUpcharge": 0,
+        "inventory": 0,
+        "showLowInventoryWarning": false,
+        "features": "Color/material: black/cinza leather/tweedDesign details: black tone hardware, waterproof, front lace, tweed detail on shaft, inside zipperZipper closureModerately padded footbedRubber sole1.5in heel1in platform6in shaft11.25in boot circumferencePlease note: All measurements are approximate and were taken from a size 37; slight variations may occur.ImportedThe Boot Size Guide",
+        "highlights": "",
+        "terms": "",
+        "afterpay": null
+      },
+      {
+        "id": "19756276",
+        "skuContextId": "1349994177",
+        "skuNumber": "13118842850001",
+        "size": "37",
+        "color": "Black",
+        "isBarEligible": true,
+        "price": 12999,
+        "msrp": 28000,
+        "percentOff": 53,
+        "showPercentOff": true,
+        "valueSavings": 15001,
+        "showValueSavings": true,
+        "shippingUpcharge": 0,
+        "inventory": 0,
+        "showLowInventoryWarning": false,
+        "features": "Color/material: black/cinza leather/tweedDesign details: black tone hardware, waterproof, front lace, tweed detail on shaft, inside zipperZipper closureModerately padded footbedRubber sole1.5in heel1in platform6in shaft11.25in boot circumferencePlease note: All measurements are approximate and were taken from a size 37; slight variations may occur.ImportedThe Boot Size Guide",
+        "highlights": "",
+        "terms": "",
+        "afterpay": null
+      },
+      {
+        "id": "19756292",
+        "skuContextId": "1349994180",
+        "skuNumber": "13118842850003",
+        "size": "39",
+        "color": "Black",
+        "isBarEligible": true,
+        "price": 12999,
+        "msrp": 28000,
+        "percentOff": 53,
+        "showPercentOff": true,
+        "valueSavings": 15001,
+        "showValueSavings": true,
+        "shippingUpcharge": 0,
+        "inventory": 3,
+        "showLowInventoryWarning": true,
+        "features": "Color/material: black/cinza leather/tweedDesign details: black tone hardware, waterproof, front lace, tweed detail on shaft, inside zipperZipper closureModerately padded footbedRubber sole1.5in heel1in platform6in shaft11.25in boot circumferencePlease note: All measurements are approximate and were taken from a size 37; slight variations may occur.ImportedThe Boot Size Guide",
+        "highlights": "",
+        "terms": "",
+        "afterpay": {
+          "available": true,
+          "message": "Pay in 4 interest-free payments of $32.50 or monthly",
+          "helpURL": "https://www.gilt.com/help/afterpay"
+        }
+      },
+      {
+        "id": "19756314",
+        "skuContextId": "1349994182",
+        "skuNumber": "13118842850002",
+        "size": "38",
+        "color": "Black",
+        "isBarEligible": true,
+        "price": 12999,
+        "msrp": 28000,
+        "percentOff": 53,
+        "showPercentOff": true,
+        "valueSavings": 15001,
+        "showValueSavings": true,
+        "shippingUpcharge": 0,
+        "inventory": 8,
+        "showLowInventoryWarning": false,
+        "features": "Color/material: black/cinza leather/tweedDesign details: black tone hardware, waterproof, front lace, tweed detail on shaft, inside zipperZipper closureModerately padded footbedRubber sole1.5in heel1in platform6in shaft11.25in boot circumferencePlease note: All measurements are approximate and were taken from a size 37; slight variations may occur.ImportedThe Boot Size Guide",
+        "highlights": "",
+        "terms": "",
+        "afterpay": {
+          "available": true,
+          "message": "Pay in 4 interest-free payments of $32.50 or monthly",
+          "helpURL": "https://www.gilt.com/help/afterpay"
+        }
+      },
+      {
+        "id": "19756331",
+        "skuContextId": "1349994184",
+        "skuNumber": "13118842850000",
+        "size": "36",
+        "color": "Black",
+        "isBarEligible": true,
+        "price": 12999,
+        "msrp": 28000,
+        "percentOff": 53,
+        "showPercentOff": true,
+        "valueSavings": 15001,
+        "showValueSavings": true,
+        "shippingUpcharge": 0,
+        "inventory": 1,
+        "showLowInventoryWarning": true,
+        "features": "Color/material: black/cinza leather/tweedDesign details: black tone hardware, waterproof, front lace, tweed detail on shaft, inside zipperZipper closureModerately padded footbedRubber sole1.5in heel1in platform6in shaft11.25in boot circumferencePlease note: All measurements are approximate and were taken from a size 37; slight variations may occur.ImportedThe Boot Size Guide",
+        "highlights": "",
+        "terms": "",
+        "afterpay": {
+          "available": true,
+          "message": "Pay in 4 interest-free payments of $32.50 or monthly",
+          "helpURL": "https://www.gilt.com/help/afterpay"
+        }
+      }
+    ],
+    "afterpay": {
+      "available": true,
+      "message": "Pay in 4 interest-free payments of $32.50 or monthly",
+      "helpURL": "https://www.gilt.com/help/afterpay"
+    },
+    "shippingInformation": [
+      {
+        "type": "rue30UpsellShippingBullet",
+        "message": "Pay $11.99. Get free standard shipping for the next 30 days with **Gilt Unlimited\u00ae**.  Exclusions apply."
+      },
+      {
+        "type": "rue30ShippingBullet",
+        "message": "You have free standard shipping thanks to **Gilt Unlimited\u00ae**.  Exclusions apply."
+      },
+      {
+        "type": "rue365ShippingBullet",
+        "message": "You have free standard shipping thanks to **Gilt Unlimited Annual\u00ae**.  Exclusions apply."
+      },
+      {
+        "type": "shippingOriginBullet",
+        "message": "This item is in stock at our warehouse."
+      },
+      {
+        "type": "domesticShippingEstimateBullet",
+        "message": "This item ships in 1 - 16 business days."
+      },
+      {
+        "type": "internationalShippingEstimateBullet",
+        "message": "This item ships in 1 - 16 business days. Then our partner ESW will send it on its way to you."
+      },
+      {
+        "type": "domesticCheckoutBullet",
+        "message": "You can choose your shipping method and speed at checkout."
+      },
+      {
+        "type": "internationalCheckoutBullet",
+        "message": "Duty and tax calculations are included in the pricing displayed."
+      },
+      {
+        "type": "domesticShippingLink",
+        "message": "Full Shipping Policy",
+        "url": "https://help.gilt.com/hc/en-us/articles/360005927773-Shipping-Overview"
+      },
+      {
+        "type": "internationalShippingLink",
+        "message": "Full Shipping Policy",
+        "url": "https://help.gilt.com/hc/en-us/articles/360012053013-Shipping"
+      }
+    ],
+    "returnsInformation": [
+      {
+        "type": "domesticReturnPolicy",
+        "message": "This item is Final Sale and cannot be returned."
+      },
+      {
+        "type": "internationalReturnPolicy",
+        "message": "This item is final sale. Returns may be available in select countries."
+      },
+      {
+        "type": "domesticReturnsLink",
+        "message": "Full Return Policy",
+        "url": "https://help.gilt.com/hc/en-us/articles/360005934953-Our-Return-Policy"
+      },
+      {
+        "type": "internationalReturnsLink",
+        "message": "Full Return Policy",
+        "url": "https://help.gilt.com/hc/en-us/articles/360020964093-About-International-Returns"
+      }
+    ],
+    "enrichedFeatures": [
+      {
+        "title": "About The Product",
+        "content": "The Astra is a sophisticated waterproof boot featuring a sleek ankle-skimming silhouette and a textured tweed shaft for an elevated aesthetic.Black tone hardware, waterproof, front lace, and tweed detail on shaftInside zipper closureModerately padded footbedRubber soleColor/Pattern: BlackMaterial: Leather upperImported"
+      },
+      {
+        "title": "Size & Fit",
+        "content": "1.5in heel1in platform6in shaft11.25in boot circumferencePlease note: All measurements are approximate and were taken from a size 37; slight variations may occur.The Boot Size Guide"
+      }
+    ],
+    "callouts": [
+      {
+        "type": "rue30ShippingUpsell",
+        "icon": "truck",
+        "message": null,
+        "headline": "Place an order, then ship FREE for 30 days."
+      },
+      {
+        "type": "rue30ManyDaysLeft",
+        "icon": "truck",
+        "message": null,
+        "headline": "%d Days left of FREE Shipping"
+      },
+      {
+        "type": "rue30LastDay",
+        "icon": "truck",
+        "message": null,
+        "headline": "1 Day left of FREE Shipping"
+      },
+      {
+        "type": "rue365FreeShipping",
+        "icon": "truck",
+        "message": null,
+        "headline": "Gilt Unlimited Annual FREE Shipping is all yours"
+      },
+      {
+        "type": "internationalExcluded",
+        "icon": "truck",
+        "message": null,
+        "headline": "Ships to the U.S."
+      },
+      {
+        "type": "domesticReturns",
+        "icon": "tag",
+        "message": "No returns or exchanges on this item.",
+        "headline": "Final Sale"
+      },
+      {
+        "type": "internationalReturns",
+        "icon": "arrow",
+        "message": null,
+        "headline": "Discounted shipping & returns are available in select countries"
+      }
+    ]
+  },
+  "meta": {},
+  "messages": []
+}

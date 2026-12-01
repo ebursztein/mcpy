@@ -201,6 +201,7 @@ function site(l: EbayLocale): ShoppingSite {
     language: l.language,
     kind: SiteKind.Marketplace,
     listingId: ebayItemId,
+    itemUrl: (id) => (/^\d{9,15}$/.test(id) ? `https://${l.host}/itm/${id}` : undefined),
     // One item number is one listing on every eBay site, priced for each site's buyers.
     listingPool: "ebay",
     search(sq) {

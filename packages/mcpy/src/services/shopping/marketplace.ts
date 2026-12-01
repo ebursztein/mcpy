@@ -87,6 +87,10 @@ export const MARKETPLACES = [
   "mercadolibre_mx",
   "mercadolibre_cl",
   "mercadolibre_co",
+  // Fashion resale (US)
+  "therealreal",
+  "poshmark",
+  "gilt",
 ] as const;
 
 export type Marketplace = (typeof MARKETPLACES)[number];
