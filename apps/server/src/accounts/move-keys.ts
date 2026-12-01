@@ -15,6 +15,14 @@ export const movedLabel = (client: Client): string => (client.label ? `${client.
 
 const capOf = (client: Client, config: ServerEnv) => capFor(client.name, config.DAILY_BUDGET_USD, config.CLIENT_DAILY_BUDGETS_USD);
 
+/** A key's first characters, to tell it from others: what is left of it stays unguessable. */
+const START_CHARS = 4;
+
+/** The first characters of moved keys the settings still hold, by the key's hash. */
+export async function movedStarts(config: ServerEnv): Promise<Map<string, string>> {
+  return new Map(await Promise.all(configuredClients(config).map(async (c) => [await hashToken(c.key), c.key.slice(0, START_CHARS)] as const)));
+}
+
 export interface ServerKey {
   client: string;
   label: string;
@@ -60,8 +68,8 @@ export async function moveKeys(db: D1Database, person: Person, config: ServerEnv
     if (cap !== undefined) caps.set(client.name, cap);
     inserts.push(
       db
-        .prepare("INSERT INTO api_key (id, user_id, label, hash, start, created_at, cap_usd, admin, tools, moved) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, 1)")
-        .bind(randomId(16), person.userId, label, hash, now, cap ?? null, client.role === ClientRole.Admin ? 1 : 0, client.tools?.join("+") ?? null),
+        .prepare("INSERT INTO api_key (id, user_id, label, hash, start, created_at, cap_usd, admin, tools, moved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
+        .bind(randomId(16), person.userId, label, hash, client.key.slice(0, START_CHARS), now, cap ?? null, client.role === ClientRole.Admin ? 1 : 0, client.tools?.join("+") ?? null),
     );
     moved.push(label);
   }

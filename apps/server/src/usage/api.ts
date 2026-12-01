@@ -9,9 +9,9 @@ import { advertised, ErrorCode, invalidInput, McpyError } from "mcpy";
 import { z } from "zod";
 import { secondsUntilReset, spendingReport, spentToday, type BudgetNamespaceLike, type BudgetStub } from "../budget.js";
 import { ClientRole, isPersonName, mayUse, UsageTool, type Client } from "../clients.js";
-import { AnalyticsSchema, type Analytics } from "./analytics.js";
+import { AnalyticsSchema, KeyUsageSchema, type Analytics, type KeyUsage } from "./analytics.js";
 import { ALL_CLIENTS, LogPath, periodStart } from "./log.js";
-import { DashboardInputSchema, UsageInputSchema, UsageLogInputSchema, UsageLogResultSchema, UsageResultSchema, type CallRow, type UsageLogResult, type UsageResult } from "./schema.js";
+import { type AnalyticsInput, DashboardInputSchema, UsageInputSchema, UsageLogInputSchema, UsageLogResultSchema, UsageResultSchema, type CallRow, type UsageLogResult, type UsageResult } from "./schema.js";
 
 export const UsageRoute = { Summary: "/v1/usage", Log: "/v1/usage/log", Dashboard: "/v1/admin/dashboard" } as const;
 export { UsageTool };
@@ -81,14 +81,19 @@ export async function usageLogFor(caller: Client, raw: unknown, deps: UsageDeps)
   return UsageLogResultSchema.parse({ client, ...found });
 }
 
+/** What each of a client's keys and apps did in the kept history. */
+export async function keyUsageOf(client: string, log: BudgetNamespaceLike): Promise<KeyUsage[]> {
+  return z.array(KeyUsageSchema).parse(await ask(log, LogPath.Keys, { client }));
+}
+
 /** File a client's past calls under another, its name kept as the key they came with. */
 export async function moveUsage(log: BudgetNamespaceLike, from: string, to: string): Promise<void> {
   await ask(log, LogPath.Move, { from, to });
 }
 
 /** The website's analytics of one client; the caller has checked who may see it. */
-export async function analyticsOf(client: string, days: number, log: BudgetNamespaceLike, now = new Date()): Promise<Analytics> {
-  return AnalyticsSchema.parse(await ask(log, LogPath.Analytics, { days, client, now: now.getTime() }));
+export async function analyticsOf(client: string, input: AnalyticsInput, log: BudgetNamespaceLike, now = new Date()): Promise<Analytics> {
+  return AnalyticsSchema.parse(await ask(log, LogPath.Analytics, { ...input, client, now: now.getTime() }));
 }
 
 /** Admin only: every client's usage, the stacked breakdowns and today's spend against each cap. */

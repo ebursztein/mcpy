@@ -366,7 +366,9 @@ comes through a spend limit wrapping the client's own, so failed calls count
 too. Rows are written after the response to one `UsageLog` Durable Object
 (one SQLite table for every client, 30 days); the `usage` / `usage_log`
 tools and `/v1/usage` routes are SQL over it. A client sees only its own
-rows; admins may ask for one client or all. The backend that served a call
+rows; admins may ask for one client or all. The website reads running totals kept as rows arrive (`usage/rollup.ts`:
+per hour and tool, per day and site, by client and key; built from the log the first time), never the log
+itself except to list calls. The backend that served a call
 comes from the SDK's `onServed` call-context hook (per store for shopping)
 and is stored as an opaque number; only admins are shown its name.
 

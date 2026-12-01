@@ -12,6 +12,24 @@ import { BudgetMeter, budgetNote } from "./tiles";
 
 export const TopUpBadge = ({ status }: { status: TopUp["status"] }) => <Badge type="pill-color" size="sm" color={status === "approved" ? "success" : status === "refused" ? "gray" : "warning"}>{status}</Badge>;
 
+/** An admin asks no one: they set their own. */
+function SetBudget({ me }: { me: Me }) {
+  const client = useQueryClient();
+  const [amount, setAmount] = useState(String(me.budget.cap_usd));
+  const set = useMutation({ mutationFn: () => api.changePerson(me.client, { cap_usd: Number(amount) }), onSuccess: () => client.invalidateQueries() });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    set.mutate();
+  };
+  return (
+    <form onSubmit={submit} className="mt-4 flex flex-wrap items-end gap-3">
+      <Input className="w-36" size="sm" label="Daily budget (USD)" type="number" inputMode="decimal" value={amount} onChange={setAmount} />
+      <Button type="submit" size="sm" color="secondary" isDisabled={amount.trim() === "" || !(Number(amount) >= 0) || Number(amount) === me.budget.cap_usd || set.isPending}>Set</Button>
+      {set.error && <Failed error={set.error} />}
+    </form>
+  );
+}
+
 export function TopUpPanel({ me }: { me: Me }) {
   const client = useQueryClient();
   const [amount, setAmount] = useState("");
@@ -35,7 +53,9 @@ export function TopUpPanel({ me }: { me: Me }) {
       <p className="text-lg font-semibold text-primary">{usd(me.budget.spent_usd)} of {usd(me.budget.cap_usd)} today</p>
       <BudgetMeter budget={me.budget} />
       <p className="mt-1 text-sm text-tertiary">{budgetNote(me.budget)}</p>
-      {waiting ? (
+      {me.role === "admin" ? (
+        <SetBudget me={me} />
+      ) : waiting ? (
         <p className="mt-4 text-sm text-secondary">Your request is waiting for an answer.</p>
       ) : (
         <form onSubmit={submit} className="mt-4 flex flex-wrap items-end gap-3">

@@ -29,9 +29,11 @@ export interface Cell {
   calls: number;
   cost_usd: number;
 }
+export type Totals = Group & { cache_hit_rate: number; max_ms: number };
 export interface Analytics {
   since: string;
-  totals: Group & { cache_hit_rate: number; max_ms: number };
+  totals: Totals;
+  today: Totals;
   by_time_tool: Cell[];
   by_tool: Group[];
   top_sites: Group[];
@@ -69,6 +71,9 @@ export interface ApiKey {
   cap_usd: number | null;
   admin: boolean;
   spent_usd: number | null;
+  /** In the kept history, 30 days. */
+  calls: number;
+  cost_usd: number;
 }
 export interface ServerKey {
   client: string;
@@ -147,7 +152,7 @@ const query = (q: Query) => {
 export const api = {
   config: () => call<{ providers: string[] }>("/api/site/config", "GET"),
   me: () => call<Me>("/api/site/me", "GET"),
-  analytics: (q: { days: number; client?: string }) => call<Analytics>(`/api/site/analytics${query(q)}`, "GET"),
+  analytics: (q: { days: number; client?: string; key_label?: string }) => call<Analytics>(`/api/site/analytics${query(q)}`, "GET"),
   log: (q: Query) => call<LogPage>(`/api/site/log${query(q)}`, "GET"),
   keys: () => call<{ keys: ApiKey[] }>("/api/site/keys", "GET"),
   createKey: (key: { label: string; cap_usd: number | null; admin: boolean }) => call<{ key: string; id: string }>("/api/site/keys", "POST", key),

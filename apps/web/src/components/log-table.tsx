@@ -1,6 +1,6 @@
 /** The call log: every row the filters match, loaded as it is scrolled and drawn only where it is seen. */
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -33,17 +33,17 @@ const columns = helper.columns([
   helper.accessor("cost_usd", { header: "Cost", cell: (c) => (c.getValue() ? usd(c.getValue()) : "free") }),
 ]);
 
-export function LogTable({ days, client, keys }: { days: number; client?: string; keys: string[] }) {
+export function LogTable({ days, client, keyLabel }: { days: number; client?: string; keyLabel?: string }) {
   const [tool, setTool] = useState("");
-  const [key, setKey] = useState("");
   const [site, setSite] = useState("");
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [paidOnly, setPaidOnly] = useState(false);
   const domain = useSettled(site);
-  const filters = { days, client, tool, domain, key_label: key, errors_only: errorsOnly, paid_only: paidOnly };
+  const filters = { days, client, tool, domain, key_label: keyLabel, errors_only: errorsOnly, paid_only: paidOnly };
   const log = useInfiniteQuery({
     queryKey: ["log", filters],
     queryFn: ({ pageParam }) => api.log({ ...filters, limit: PAGE_ROWS, before: pageParam }),
+    placeholderData: keepPreviousData,
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last) => last.next_before,
   });
@@ -55,7 +55,6 @@ export function LogTable({ days, client, keys }: { days: number; client?: string
       actions={
         <div className="flex flex-wrap items-center gap-3">
           <NativeSelect size="sm" className="w-40" aria-label="Tool" value={tool} onChange={(e) => setTool(e.target.value)} options={[{ label: "All tools", value: "" }, ...OPERATIONS.map((o) => ({ label: toolLabel(o), value: o }))]} />
-          {keys.length > 1 && <NativeSelect size="sm" className="w-36" aria-label="Key" value={key} onChange={(e) => setKey(e.target.value)} options={[{ label: "All keys", value: "" }, ...keys.map((k) => ({ label: k, value: k }))]} />}
           <Input size="sm" className="w-40" aria-label="Site" placeholder="Site, e.g. ebay.com" value={site} onChange={setSite} />
           <Toggle size="sm" label="Errors" isSelected={errorsOnly} onChange={setErrorsOnly} />
           <Toggle size="sm" label="Paid" isSelected={paidOnly} onChange={setPaidOnly} />

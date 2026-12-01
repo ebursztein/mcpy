@@ -29,6 +29,13 @@ export async function listKeys(db: D1Database, userId: string): Promise<ApiKey[]
   return results.map((r) => KeySchema.parse(r));
 }
 
+/** Give keys moved before their first characters were kept those characters. */
+export async function fillStarts(db: D1Database, userId: string, starts: ReadonlyMap<string, string>): Promise<void> {
+  const { results } = await db.prepare("SELECT id, hash FROM api_key WHERE user_id = ? AND start = ''").bind(userId).all<{ id: string; hash: string }>();
+  const updates = results.flatMap(({ id, hash }) => (starts.has(hash) ? [db.prepare("UPDATE api_key SET start = ? WHERE id = ?").bind(starts.get(hash), id)] : []));
+  if (updates.length) await db.batch(updates);
+}
+
 /** The new key, readable only here. */
 export async function createKey(db: D1Database, userId: string, key: NewKey, now = Date.now()): Promise<{ key: string; id: string }> {
   const secret = KEY_PREFIX + randomToken();

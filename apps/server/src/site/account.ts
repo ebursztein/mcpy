@@ -2,7 +2,8 @@
 
 import { Hono } from "hono";
 import { ErrorCode, McpyError } from "mcpy";
-import { changeKey, createKey, KeyChangeSchema, listKeys, NewKeySchema, revokeKey } from "../accounts/keys.js";
+import { changeKey, createKey, fillStarts, KeyChangeSchema, listKeys, NewKeySchema, revokeKey } from "../accounts/keys.js";
+import { movedStarts } from "../accounts/move-keys.js";
 import { underCeiling, type Person } from "../accounts/people.js";
 import { keyBudget, LEAST_PAID_USD, SIGNED_IN_BUDGET } from "../accounts/spending.js";
 import { disconnectApp, listApps } from "../accounts/tokens.js";
@@ -12,9 +13,8 @@ import { ALL_TOOLS, ClientRole } from "../clients.js";
 import { fromQuery } from "../query.js";
 import type { AppEnv } from "../http/context.js";
 import { json } from "../rest.js";
-import { AnalyticsInputSchema } from "../usage/analytics.js";
-import { analyticsOf, usageLogFor, whose } from "../usage/api.js";
-import { UsageLogInputSchema } from "../usage/schema.js";
+import { analyticsOf, keyUsageOf, usageLogFor, whose } from "../usage/api.js";
+import { AnalyticsInputSchema, UsageLogInputSchema } from "../usage/schema.js";
 import { canEmail } from "./notify.js";
 import { alertOwner } from "../http/owner-alerts.js";
 import { approved, bodyOf, parsed, usageOf, type SiteContext } from "./context.js";
@@ -53,20 +53,26 @@ accountRoutes.get("/me", async (c) => {
 accountRoutes.use("*", async (c, next) => (c.req.path.endsWith("/me") ? next() : approved(c, next)));
 
 accountRoutes.get("/analytics", async (c) => {
-  const { days, client } = parsed(ViewSchema, fromQuery(new URL(c.req.url).searchParams, ViewSchema));
+  const { client, ...input } = parsed(ViewSchema, fromQuery(new URL(c.req.url).searchParams, ViewSchema));
   const usage = usageOf(c);
-  return json(await analyticsOf(whose(c.get("client"), client, usage), days, usage.log));
+  return json(await analyticsOf(whose(c.get("client"), client, usage), input, usage.log));
 });
 
 accountRoutes.get("/log", async (c) => json(await usageLogFor(c.get("client"), fromQuery(new URL(c.req.url).searchParams, UsageLogInputSchema), usageOf(c))));
 
 accountRoutes.get("/keys", async (c) => {
   const person = c.get("person");
-  const keys = await listKeys(c.get("accounts").db, person.userId);
+  const { db } = c.get("accounts");
+  let keys = await listKeys(db, person.userId);
+  if (keys.some((k) => !k.start)) {
+    await fillStarts(db, person.userId, await movedStarts(c.get("config")));
+    keys = await listKeys(db, person.userId);
+  }
+  const used = new Map((c.env.USAGE ? await keyUsageOf(person.clientName, c.env.USAGE) : []).map((u) => [u.key, u]));
   const budget = c.env.BUDGET;
   // Only a capped key has a budget of its own to have spent.
   const spent = async (id: string, cap: number | null) => (budget && cap !== null ? spentToday(budget, keyBudget(person.clientName, id)) : null);
-  return json({ keys: await Promise.all(keys.map(async (k) => ({ ...k, spent_usd: await spent(k.id, k.cap_usd) }))) });
+  return json({ keys: await Promise.all(keys.map(async (k) => ({ ...k, last_used_at: Math.max(k.last_used_at ?? 0, used.get(k.label)?.last_used_at ?? 0) || null, calls: used.get(k.label)?.calls ?? 0, cost_usd: used.get(k.label)?.cost_usd ?? 0, spent_usd: await spent(k.id, k.cap_usd) }))) });
 });
 accountRoutes.post("/keys", async (c) => {
   const person = c.get("person");

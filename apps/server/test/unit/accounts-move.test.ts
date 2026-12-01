@@ -101,6 +101,16 @@ describe("moving the server's keys", () => {
     const { by_key, totals } = (await owner.json<{ by_key: { key: string; calls: number }[]; totals: { calls: number } }>("/api/site/analytics")).body;
     expect(totals.calls).toBe(4);
     expect(Object.fromEntries(by_key.map((k) => [k.key, k.calls]))).toEqual({ "elie-claude": 1, cardy: 3 });
+    // The key list says the same, and friend, which has no history, was never used.
+    const keys = (await owner.json<{ keys: (Key & { calls: number; start: string; last_used_at: number | null })[] }>("/api/site/keys")).body.keys;
+    expect(keys.map((k) => [k.label, k.calls, k.last_used_at !== null, k.start]).sort()).toEqual([["cardy", 3, true, "card"], ["elie-claude", 1, true, "elie"], ["friend", 0, false, "frie"]]);
+  });
+
+  it("gives a key moved before they were kept its first characters", async () => {
+    const env = serverEnv();
+    const { owner } = await moved(env);
+    await env.ACCOUNTS!.prepare("UPDATE api_key SET start = ''").run();
+    expect((await owner.json<{ keys: { start: string }[] }>("/api/site/keys")).body.keys.map((k) => k.start).sort()).toEqual(["card", "elie", "frie"]);
   });
 
   it("moves nothing twice, and nothing is left to show", async () => {

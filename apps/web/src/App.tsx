@@ -12,7 +12,10 @@ import { WaitingPage } from "./pages/waiting";
 import { SignInPage } from "./pages/sign-in";
 
 // The charts are most of the code: only the analytics page loads them.
-const AnalyticsPage = lazy(() => import("./pages/analytics"));
+const analytics = () => import("./pages/analytics");
+const AnalyticsPage = lazy(analytics);
+// On its own page, its code loads while we find out who is signed in.
+if (window.location.pathname === "/") void analytics();
 
 export function App() {
   const path = usePath();

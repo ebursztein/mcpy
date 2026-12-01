@@ -6,9 +6,10 @@
  */
 
 import { z } from "zod";
-import { analytics } from "./analytics.js";
+import { analytics, keyUsage } from "./analytics.js";
+import { addToRollups, migrateRollups, moveRollups, trimRollups } from "./rollup.js";
 import { stacks } from "./stacks.js";
-import { CallRowSchema, RETENTION_DAYS, UsageLogInputSchema, UsageInputSchema, type CallRow, type Group, type UsageLogInput } from "./schema.js";
+import { AnalyticsInputSchema, CallRowSchema, RETENTION_DAYS, UsageLogInputSchema, UsageInputSchema, type CallRow, type Group, type UsageLogInput } from "./schema.js";
 
 /** The SQL calls this module makes (Durable Object `storage.sql`, or node:sqlite in tests). */
 export interface SqlLike {
@@ -30,6 +31,8 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS backends (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)",
   "CREATE INDEX IF NOT EXISTS calls_client_time ON calls (client, time)",
   "CREATE INDEX IF NOT EXISTS calls_time ON calls (time)",
+  // Holds the row id too: a client's newest rows without sorting all of them.
+  "CREATE INDEX IF NOT EXISTS calls_client ON calls (client)",
 ];
 
 /** Columns added after the table first shipped: added in place, once. */
@@ -42,6 +45,7 @@ export function migrate(sql: SqlLike): void {
   for (const statement of SCHEMA) sql.exec(statement);
   const have = new Set(sql.exec("PRAGMA table_info(calls)").toArray().map((c) => String(c["name"])));
   for (const [name, type] of ADDED_COLUMNS) if (!have.has(name)) sql.exec(`ALTER TABLE calls ADD COLUMN ${name} ${type}`);
+  migrateRollups(sql);
 }
 
 const nul = (v: unknown) => (v === undefined ? null : v);
@@ -54,8 +58,9 @@ function backendId(sql: SqlLike, name: string | undefined): number | null {
 }
 
 export function insertRows(sql: SqlLike, rows: readonly CallRow[], now = Date.now()): void {
-  for (const raw of rows) {
-    const r = CallRowSchema.parse(raw);
+  const parsed = rows.map((raw) => CallRowSchema.parse(raw));
+  addToRollups(sql, parsed);
+  for (const r of parsed) {
     sql.exec(
       `INSERT INTO calls (time, client, key_label, call_id, tool, query, domain, store, search_type, args, transport, backend_id, status, error, error_detail, cache, cache_hit, attempts, duration_ms, cost_usd, results)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -64,6 +69,7 @@ export function insertRows(sql: SqlLike, rows: readonly CallRow[], now = Date.no
     );
   }
   sql.exec("DELETE FROM calls WHERE time < ?", now - RETENTION_DAYS * DAY_MS);
+  trimRollups(sql, now);
 }
 
 /** UTC midnight `days - 1` days before `now`. */
@@ -121,9 +127,10 @@ const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
 
 /** The newest rows matching the filters. */
 export function readLog(sql: SqlLike, client: string, input: UsageLogInput, now = Date.now(), admin = false): { calls: CallRow[]; more: boolean; next_before?: number } {
-  const s = scope(client, periodStart(now, input.days));
-  const where = [s.where];
-  const bindings = [...s.bindings];
+  // Newest first is by row id. The + keeps SQLite from reading the period by time and sorting it all.
+  const since = periodStart(now, input.days);
+  const where = client === ALL_CLIENTS ? ["+time >= ?"] : ["client = ?", "+time >= ?"];
+  const bindings: unknown[] = client === ALL_CLIENTS ? [since] : [client, since];
   const add = (clause: string, ...values: unknown[]) => {
     where.push(clause);
     bindings.push(...values);
@@ -172,16 +179,19 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
   });
 }
 
-export const LogPath = { Add: "/add", Summary: "/summary", Log: "/log", Stacks: "/stacks", Analytics: "/analytics", Move: "/move" } as const;
+export const LogPath = { Add: "/add", Summary: "/summary", Log: "/log", Stacks: "/stacks", Analytics: "/analytics", Move: "/move", Keys: "/keys" } as const;
 const AddSchema = z.object({ rows: z.array(CallRowSchema).min(1).max(100) });
 const SummarySchema = UsageInputSchema.extend({ client: z.string().min(1).max(64), now: z.number(), admin: z.boolean().default(false) });
 const LogSchema = UsageLogInputSchema.extend({ client: z.string().min(1).max(64), now: z.number(), admin: z.boolean().default(false) });
 
+const AnalyticsQuerySchema = AnalyticsInputSchema.extend({ client: z.string().min(1).max(64), now: z.number() });
+const KeysSchema = z.object({ client: z.string().min(1).max(64) });
 const MoveSchema = z.object({ from: z.string().min(1).max(64), to: z.string().min(1).max(64) });
 
 /** File `from`'s rows under `to`; the key they came with becomes from, or from-label. */
 export function moveRows(sql: SqlLike, from: string, to: string): void {
   sql.exec("UPDATE calls SET key_label = CASE WHEN key_label IS NULL THEN client ELSE substr(client || '-' || key_label, 1, 64) END, client = ? WHERE client = ?", to, from);
+  moveRollups(sql, from, to);
 }
 
 /** The Durable Object: one instance (named "calls") for every client. */
@@ -209,8 +219,12 @@ export class UsageLog {
       return q.success ? Response.json(stacks(sql, periodStart(q.data.now, q.data.days))) : new Response("bad query", { status: 400 });
     }
     if (path === LogPath.Analytics) {
-      const q = SummarySchema.safeParse(body);
-      return q.success ? Response.json(analytics(sql, q.data.client, q.data.days, q.data.now)) : new Response("bad query", { status: 400 });
+      const q = AnalyticsQuerySchema.safeParse(body);
+      return q.success ? Response.json(analytics(sql, q.data.client, q.data, q.data.now)) : new Response("bad query", { status: 400 });
+    }
+    if (path === LogPath.Keys) {
+      const q = KeysSchema.safeParse(body);
+      return q.success ? Response.json(keyUsage(sql, q.data.client)) : new Response("bad query", { status: 400 });
     }
     if (path === LogPath.Move) {
       const move = MoveSchema.safeParse(body);

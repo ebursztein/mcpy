@@ -84,12 +84,15 @@
         ]
       },
       "d1_databases": [{ "binding": "ACCOUNTS", "database_name": "mcpy-lytl-accounts", "database_id": "7dd11da9-d1a7-4626-8656-699187f7b564", "migrations_dir": "migrations" }],
+      // Tells people they are approved (Cloudflare Email Sending, enabled for omnitoolkit.app on 2026-12-01).
+      "send_email": [{ "name": "EMAIL" }],
       "worker_loaders": [{ "binding": "LOADER" }],
       "browser": { "binding": "BROWSER" },
       "vars": {
         "ALLOWED_HOSTNAMES": "omnitoolkit.app,tools.ly.tl",
         // Where people sign in (docs/SELF-SERVICE.md). Off until the AUTH_SECRET secret is set too.
         "SITE_URL": "https://omnitoolkit.app",
+        "EMAIL_FROM": "hello@omnitoolkit.app",
         "PAGE_PROVIDERS": "direct,cloudflare_browser,firecrawl,brightdata",
         "SEARCH_PROVIDERS": "serpent,firecrawl,brightdata",
         "PAPER_PROVIDERS": "openalex,arxiv,pubmed,semantic_scholar",

@@ -1,13 +1,14 @@
 /** API keys: make one, limit it, revoke it. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { Badge } from "@/components/base/badges/badges";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Toggle } from "@/components/base/toggle/toggle";
 import { api, type ApiKey, type Me } from "../lib/api";
-import { ago, day, usd } from "../lib/format";
+import { ago, count, day, usd } from "../lib/format";
+import { go } from "../lib/router";
 import { Confirm } from "./confirm";
 import { CopyField } from "./copy-field";
 import { Empty, Failed, Loading, Panel } from "./states";
@@ -51,9 +52,20 @@ export function KeysPanel({ me }: { me: Me }) {
           <CopyField label="Connector link, for agents that take no key" value={`${me.mcp_url}?key=${create.data.key}`} />
         </div>
       )}
-      {keys.isPending ? <Loading /> : keys.error ? <Failed error={keys.error} /> : keys.data.keys.length === 0 ? <Empty>No keys yet.</Empty> : <ul className="divide-y divide-secondary">{keys.data.keys.map((k) => <KeyRow key={k.id} item={k} />)}</ul>}
+      {keys.isPending ? <Loading /> : keys.error ? <Failed error={keys.error} /> : keys.data.keys.length === 0 ? <Empty>No keys yet.</Empty> : (
+        <>
+          <Header />
+          <ul className="divide-y divide-secondary">{keys.data.keys.map((k) => <KeyRow key={k.id} item={k} />)}</ul>
+        </>
+      )}
     </Panel>
   );
+}
+
+function openUsage(e: MouseEvent, label: string): void {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  go(`/?key_label=${encodeURIComponent(label)}`);
 }
 
 function KeyRow({ item }: { item: ApiKey }) {
@@ -75,30 +87,61 @@ function KeyRow({ item }: { item: ApiKey }) {
     setEditing(true);
   };
   return (
-    <li className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
-      <div className="min-w-40 flex-1">
+    <li className={`${KEY_COLUMNS} py-3`}>
+      <div className="min-w-0">
         <p className="flex items-center gap-2 text-sm font-semibold text-primary">
           {item.label}
           {item.admin && <Badge type="pill-color" size="sm" color="brand">admin</Badge>}
         </p>
-        <p className="text-sm text-tertiary">{item.start ? <span className="font-mono">{item.start}…</span> : "Moved from the server"}</p>
+        <p className="text-sm text-tertiary">
+          {item.start && <span className="font-mono">{item.start}… </span>}added {day(item.created_at)}
+        </p>
       </div>
-      {editing ? (
-        <div className="flex items-center gap-2">
-          <Input className="w-28" size="sm" type="number" aria-label={`Daily limit of ${item.label} in USD, empty for none`} placeholder="None" value={limit} onChange={setLimit} />
-          <Button size="sm" isDisabled={cap === undefined || change.isPending} onPress={() => cap !== undefined && change.mutate(cap)}>Save</Button>
-          <Button size="sm" color="secondary" onPress={() => setEditing(false)}>Cancel</Button>
-        </div>
-      ) : (
-        <Button size="sm" color="link-gray" aria-label={`Change the daily limit of ${item.label}`} onPress={edit}>{item.cap_usd === null ? "No limit" : `${usd(item.spent_usd ?? 0)} of ${usd(item.cap_usd)} today`}</Button>
-      )}
-      <p className="text-sm text-tertiary">Added {day(item.created_at)}</p>
-      <p className="text-sm text-tertiary">Used {ago(item.last_used_at)}</p>
-      <Confirm trigger={<Button size="sm" color="secondary-destructive">Revoke</Button>} title={`Revoke ${item.label}?`} action="Revoke" onConfirm={() => revoke.mutate()}>
-        Whatever uses this key stops working at once. This cannot be undone.
-      </Confirm>
+      <Cell label="Last 30 days">
+        <a href={`/?key_label=${encodeURIComponent(item.label)}`} onClick={(e) => openUsage(e, item.label)} className="underline decoration-dotted underline-offset-4 outline-brand hover:text-primary focus-visible:outline-2">{count(item.calls)} calls, {usd(item.cost_usd)}</a>
+      </Cell>
+      <Cell label="Spent today (UTC)">
+        {editing ? (
+          <span className="flex items-center gap-2">
+            <Input className="w-24" size="sm" type="number" aria-label={`Daily limit of ${item.label} in USD, empty for none`} placeholder="None" value={limit} onChange={setLimit} />
+            <Button size="sm" isDisabled={cap === undefined || change.isPending} onPress={() => cap !== undefined && change.mutate(cap)}>Save</Button>
+            <Button size="sm" color="secondary" onPress={() => setEditing(false)}>Cancel</Button>
+          </span>
+        ) : (
+          <span className="flex items-center gap-2">
+            {item.cap_usd === null ? "No limit" : `${usd(item.spent_usd ?? 0)} of ${usd(item.cap_usd)}`}
+            <Button size="sm" color="link-gray" aria-label={`Change the daily limit of ${item.label}`} onPress={edit}>Change</Button>
+          </span>
+        )}
+      </Cell>
+      <Cell label="Last used">{ago(item.last_used_at)}</Cell>
+      <div className="lg:text-right">
+        <Confirm trigger={<Button size="sm" color="secondary-destructive">Revoke</Button>} title={`Revoke ${item.label}?`} action="Revoke" onConfirm={() => revoke.mutate()}>
+          Whatever uses this key stops working at once. This cannot be undone.
+        </Confirm>
+      </div>
       {revoke.error && <Failed error={revoke.error} />}
       {change.error && <Failed error={change.error} />}
     </li>
   );
 }
+
+const KEY_COLUMNS = "grid grid-cols-2 items-center gap-x-6 gap-y-2 lg:grid-cols-[minmax(10rem,1fr)_11rem_14rem_8rem_6rem]";
+
+/** A value under its name on a phone; on a wide screen the header row names it. */
+const Cell = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="text-sm text-secondary tabular-nums">
+    <p className="text-xs text-tertiary lg:hidden">{label}</p>
+    {children}
+  </div>
+);
+
+const Header = () => (
+  <div aria-hidden className={`${KEY_COLUMNS} mt-5 hidden border-b border-secondary pb-2 text-sm font-medium text-tertiary lg:grid`}>
+    <span>Key</span>
+    <span>Last 30 days</span>
+    <span>Spent today (UTC)</span>
+    <span>Last used</span>
+    <span />
+  </div>
+);

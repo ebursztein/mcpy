@@ -97,6 +97,13 @@ export const UsageResultSchema = z.object({
 });
 export type UsageResult = z.infer<typeof UsageResultSchema>;
 
+/** What the website's analytics page asks for. */
+export const AnalyticsInputSchema = z.strictObject({
+  days: z.number().int().min(1).max(RETENTION_DAYS).default(1),
+  key_label: z.string().min(1).max(64).optional(),
+});
+export type AnalyticsInput = z.output<typeof AnalyticsInputSchema>;
+
 export const UsageLogInputSchema = strictInput({
   limit: z.number().int().min(1).max(MAX_LOG_LIMIT).default(50),
   days: z.number().int().min(1).max(RETENTION_DAYS).default(RETENTION_DAYS),
