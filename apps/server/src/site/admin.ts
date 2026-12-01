@@ -3,16 +3,17 @@
 import { Hono } from "hono";
 import { ErrorCode, McpyError } from "mcpy";
 import { approvedEmail } from "../accounts/email.js";
+import { splitKey } from "../accounts/split-key.js";
 import { moveKeys, serverKeys, unmovedClients } from "../accounts/move-keys.js";
 import { changePerson, listPeople, PEOPLE_PAGE, PeopleQuerySchema, PersonChangeSchema, personByClient, underCeiling, type Person } from "../accounts/people.js";
-import { SIGNED_IN_BUDGET } from "../accounts/spending.js";
+import { keyBudget, SIGNED_IN_BUDGET } from "../accounts/spending.js";
 import { decideTopUp, listTopUps, TopUpDecisionSchema } from "../accounts/topups.js";
-import { spentToday } from "../budget.js";
+import { moveSpend, spentToday } from "../budget.js";
 import { ALL_TOOLS, ClientRole, clientNames, configuredClients } from "../clients.js";
 import type { AppEnv } from "../http/context.js";
 import { fromQuery } from "../query.js";
 import { json } from "../rest.js";
-import { moveUsage } from "../usage/api.js";
+import { moveKeyUsage, moveUsage } from "../usage/api.js";
 import { emailPerson } from "./notify.js";
 import { adminOnly, bodyOf, parsed, usageOf } from "./context.js";
 
@@ -23,6 +24,7 @@ const view = (person: Person, spentUsd: number) => ({
   ...(person.image ? { image: person.image } : {}),
   accounts: person.accounts,
   role: person.role,
+  is_app: person.isApp,
   admin_by_config: person.adminByConfig,
   own_tools: person.ownTools ?? null,
   own_cap_usd: person.ownCapUsd ?? null,
@@ -65,6 +67,8 @@ adminRoutes.patch("/people/:client", async (c) => {
   // An admin who demotes or blocks themself may leave no one able to undo it.
   if (person.userId === c.get("person").userId && (change.blocked || change.role === ClientRole.User)) throw new McpyError(ErrorCode.InvalidInput, "you cannot block or demote yourself");
   if (person.adminByConfig && (change.blocked || change.role === ClientRole.User)) throw new McpyError(ErrorCode.InvalidInput, "ADMIN_ACCOUNTS makes them an admin: remove them there first");
+  // An app's key never acts as an admin: the role would only lift its limits.
+  if (person.isApp && change.role === ClientRole.Admin) throw new McpyError(ErrorCode.InvalidInput, "an app cannot be an admin");
   const allowed = (change.role ?? person.role) === ClientRole.Admin ? config.ADMIN_TOOLS : config.USER_TOOLS;
   const outside = change.tools?.filter((t) => allowed.length && !allowed.includes(t)) ?? [];
   if (outside.length) throw new McpyError(ErrorCode.InvalidInput, `their role may not have: ${outside.join(", ")}`);
@@ -88,4 +92,17 @@ adminRoutes.post("/server-keys/move", async (c) => {
   const result = await moveKeys(c.get("accounts").db, person, config);
   if (c.env.USAGE) for (const name of clientNames(configuredClients(config))) await moveUsage(usageOf(c).log, name, person.clientName);
   return json(result);
+});
+/** One of the admin's keys into a user of its own, with today's spending and its history. Safe to ask again: it moves what is left. */
+adminRoutes.post("/keys/:id/split", async (c) => {
+  const owner = c.get("person");
+  const id = c.req.param("id");
+  const { label, client } = await splitKey(c.get("accounts").db, owner, id, c.get("config"));
+  if (c.env.BUDGET) {
+    const own = keyBudget(owner.clientName, id);
+    // Read and given back at once: asked again, there is nothing left to move.
+    await moveSpend(c.env.BUDGET, await spentToday(c.env.BUDGET, own), [own, owner.clientName], client);
+  }
+  if (c.env.USAGE) await moveKeyUsage(c.env.USAGE, owner.clientName, label, client);
+  return json({ label, client });
 });

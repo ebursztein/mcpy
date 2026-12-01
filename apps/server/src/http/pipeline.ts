@@ -152,7 +152,7 @@ export const withSdk: Middleware = async (c, next) => {
   const person = isPerson(client) ? personBudget(c, client) : undefined;
   const cap = person ? person.capUsd : capFor(client.name, config.DAILY_BUDGET_USD, config.CLIENT_DAILY_BUDGETS_USD);
   if (cap !== undefined && !env.BUDGET) telemetry.log(LogLevel.Error, "spending cap set but no BUDGET binding: not enforced", {}, span.context);
-  const alerts = alertHooks(pagerFor(env, config), client.person?.ownsServer && client.label ? client.label : client.name, cap, config.CAP_WARNING_PERCENT, telemetry);
+  const alerts = alertHooks(pagerFor(env, config), client.person?.app ?? (client.person?.ownsServer && client.label ? client.label : client.name), cap, config.CAP_WARNING_PERCENT, telemetry);
   const context = {
     client: client.name,
     requestId: c.get("ids")["X-Request-Id"]!,

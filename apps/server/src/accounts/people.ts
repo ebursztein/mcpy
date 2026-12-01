@@ -41,6 +41,8 @@ export interface Person {
   /** provider:account-id of each way they sign in. */
   accounts: string[];
   role: ClientRole;
+  /** No one signs in as it: an app's own user (split-key.ts), whose owner is the server's. */
+  isApp: boolean;
   /** Admin because ADMIN_ACCOUNTS names them: the admin page cannot change that. */
   adminByConfig: boolean;
   /** Set for them alone; undefined: every tool of their role. */
@@ -82,6 +84,7 @@ export function toPerson(row: unknown, config: PeopleConfig): Person {
     ...(r.image ? { image: r.image } : {}),
     accounts,
     role,
+    isApp: accounts.length === 0,
     adminByConfig,
     ...(own ? { ownTools: own } : {}),
     ...(tools ? { tools } : {}),
@@ -122,6 +125,7 @@ export function clientOfPerson(person: Person, through?: Through): Client {
       capUsd: person.capUsd,
       underCeiling: underCeiling(person),
       ownsServer: person.role === ClientRole.Admin,
+      ...(person.isApp ? { app: person.name } : {}),
       ...(key ? { key: { id: key.id, ...(key.capUsd === undefined ? {} : { capUsd: key.capUsd }) } } : {}),
     },
   };

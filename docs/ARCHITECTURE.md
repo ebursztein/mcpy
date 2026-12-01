@@ -431,6 +431,9 @@ any other, with a `person` on it.
   admin's own cap grows by the moved caps. The secret may keep the keys, as the fallback for a database
   outage; a revoked moved key is remembered, so the secret cannot let it back in. An admin's keys each have
   their own rate limit, and their caps page the owner, as configured clients' do.
+- **An app's own user** (`accounts/split-key.ts`): an admin gives one of their keys a person of its own, with no
+  account to sign in with. The key's cap becomes the person's; today's spending and the key's rows move too.
+  Its cap still pages the owner, by the key's name.
 - **Spending** (`accounts/spending.ts`): each person's cap (theirs, else `PERSON_DAILY_BUDGET_USD`), and one
   ceiling shared by everyone on the default cap (`SIGNED_IN_DAILY_BUDGET_USD`, the `@signed-in` budget
   object), because free accounts are cheap to make. Admins, and people whose cap an admin set, are outside

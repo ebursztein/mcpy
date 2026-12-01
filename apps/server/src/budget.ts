@@ -165,6 +165,15 @@ export async function giveBack(ns: BudgetNamespaceLike, client: string, usd: num
   await ask(stubFor(ns, client), BudgetPath.Give, { day: utcDay(now), usd });
 }
 
+/** Count `usd` of today's spending under other budgets: what `from` counted, `to` counts instead. */
+export async function moveSpend(ns: BudgetNamespaceLike, usd: number, from: readonly string[], to: string, now = new Date()): Promise<void> {
+  if (usd <= 0) return;
+  const body = { day: utcDay(now), usd };
+  // Counted first, given back last: a failure between them leaves a budget too full, never too empty.
+  await ask(stubFor(ns, to), BudgetPath.Add, body);
+  for (const name of from) await ask(stubFor(ns, name), BudgetPath.Give, body);
+}
+
 /** Whether the add that moved the day's total from `before` to `after` is the one that reached `line`. */
 export const crossed = (before: number, after: number, line: number) => before < line && after >= line;
 
