@@ -105,6 +105,8 @@ export interface AdminPerson {
   accounts: string[];
   role: "user" | "admin";
   admin_by_config: boolean;
+  /** An app's own user: no one signs in as it. */
+  is_app: boolean;
   own_tools: string[] | null;
   own_cap_usd: number | null;
   cap_usd: number;
@@ -157,6 +159,7 @@ export const api = {
   keys: () => call<{ keys: ApiKey[] }>("/api/site/keys", "GET"),
   createKey: (key: { label: string; cap_usd: number | null; admin: boolean }) => call<{ key: string; id: string }>("/api/site/keys", "POST", key),
   changeKey: (id: string, cap_usd: number | null) => call<unknown>(`/api/site/keys/${encodeURIComponent(id)}`, "PATCH", { cap_usd }),
+  splitKey: (id: string) => call<{ label: string; client: string }>(`/api/site/admin/keys/${encodeURIComponent(id)}/split`, "POST", {}),
   revokeKey: (id: string) => call<unknown>(`/api/site/keys/${encodeURIComponent(id)}`, "DELETE"),
   apps: () => call<{ apps: App[] }>("/api/site/apps", "GET"),
   disconnect: (id: string) => call<unknown>(`/api/site/apps/${encodeURIComponent(id)}`, "DELETE"),

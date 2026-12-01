@@ -61,6 +61,8 @@ export interface SignedIn {
   underCeiling: boolean;
   /** An admin: their keys are the server's own apps. */
   ownsServer: boolean;
+  /** Set for an app's own user: its name, for the owner's alerts. */
+  app?: string;
   key?: { id: string; capUsd?: number };
 }
 /** A configured client, or a signed-in person's (then `person` is set and `key` is empty). */

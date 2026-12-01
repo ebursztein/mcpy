@@ -80,6 +80,14 @@ export function moveRollups(sql: SqlLike, from: string, to: string): void {
   }
 }
 
+/** File one key's totals under another client, as moveKeyRows files its calls. */
+export function moveKeyRollups(sql: SqlLike, from: string, key: string, to: string): void {
+  for (const { table } of ROLLUPS) {
+    sql.exec(`INSERT INTO ${table} (${COLUMNS}) SELECT ?, key_label, at, part, ${SUMS.join(", ")}, max_ms FROM ${table} WHERE client = ? AND key_label = ? ${MERGE}`, to, from, key);
+    sql.exec(`DELETE FROM ${table} WHERE client = ? AND key_label = ?`, from, key);
+  }
+}
+
 export interface Scope {
   /** Undefined: every client. */
   client?: string;

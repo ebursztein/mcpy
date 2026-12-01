@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { analytics, keyUsage } from "./analytics.js";
-import { addToRollups, migrateRollups, moveRollups, trimRollups } from "./rollup.js";
+import { addToRollups, migrateRollups, moveKeyRollups, moveRollups, trimRollups } from "./rollup.js";
 import { stacks } from "./stacks.js";
 import { AnalyticsInputSchema, CallRowSchema, RETENTION_DAYS, UsageLogInputSchema, UsageInputSchema, type CallRow, type Group, type UsageLogInput } from "./schema.js";
 
@@ -179,7 +179,7 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
   });
 }
 
-export const LogPath = { Add: "/add", Summary: "/summary", Log: "/log", Stacks: "/stacks", Analytics: "/analytics", Move: "/move", Keys: "/keys" } as const;
+export const LogPath = { Add: "/add", Summary: "/summary", Log: "/log", Stacks: "/stacks", Analytics: "/analytics", Move: "/move", MoveKey: "/move-key", Keys: "/keys" } as const;
 const AddSchema = z.object({ rows: z.array(CallRowSchema).min(1).max(100) });
 const SummarySchema = UsageInputSchema.extend({ client: z.string().min(1).max(64), now: z.number(), admin: z.boolean().default(false) });
 const LogSchema = UsageLogInputSchema.extend({ client: z.string().min(1).max(64), now: z.number(), admin: z.boolean().default(false) });
@@ -188,10 +188,19 @@ const AnalyticsQuerySchema = AnalyticsInputSchema.extend({ client: z.string().mi
 const KeysSchema = z.object({ client: z.string().min(1).max(64) });
 const MoveSchema = z.object({ from: z.string().min(1).max(64), to: z.string().min(1).max(64) });
 
+const MoveKeySchema = MoveSchema.extend({ key: z.string().min(1).max(64) });
+
 /** File `from`'s rows under `to`; the key they came with becomes from, or from-label. */
 export function moveRows(sql: SqlLike, from: string, to: string): void {
   sql.exec("UPDATE calls SET key_label = CASE WHEN key_label IS NULL THEN client ELSE substr(client || '-' || key_label, 1, 64) END, client = ? WHERE client = ?", to, from);
   moveRollups(sql, from, to);
+}
+
+/** File the rows one key of `from`'s made under `to`. */
+export function moveKeyRows(sql: SqlLike, from: string, key: string, to: string): void {
+  if (from === to) return;
+  sql.exec("UPDATE calls SET client = ? WHERE client = ? AND key_label = ?", to, from, key);
+  moveKeyRollups(sql, from, key, to);
 }
 
 /** The Durable Object: one instance (named "calls") for every client. */
@@ -230,6 +239,12 @@ export class UsageLog {
       const move = MoveSchema.safeParse(body);
       if (!move.success) return new Response("bad move", { status: 400 });
       moveRows(sql, move.data.from, move.data.to);
+      return Response.json({ ok: true });
+    }
+    if (path === LogPath.MoveKey) {
+      const move = MoveKeySchema.safeParse(body);
+      if (!move.success) return new Response("bad move", { status: 400 });
+      moveKeyRows(sql, move.data.from, move.data.key, move.data.to);
       return Response.json({ ok: true });
     }
     if (path === LogPath.Log) {

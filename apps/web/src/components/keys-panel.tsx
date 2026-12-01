@@ -55,7 +55,7 @@ export function KeysPanel({ me }: { me: Me }) {
       {keys.isPending ? <Loading /> : keys.error ? <Failed error={keys.error} /> : keys.data.keys.length === 0 ? <Empty>No keys yet.</Empty> : (
         <>
           <Header />
-          <ul className="divide-y divide-secondary">{keys.data.keys.map((k) => <KeyRow key={k.id} item={k} />)}</ul>
+          <ul className="divide-y divide-secondary">{keys.data.keys.map((k) => <KeyRow key={k.id} item={k} canSplit={me.role === "admin"} />)}</ul>
         </>
       )}
     </Panel>
@@ -68,12 +68,14 @@ function openUsage(e: MouseEvent, label: string): void {
   go(`/?key_label=${encodeURIComponent(label)}`);
 }
 
-function KeyRow({ item }: { item: ApiKey }) {
+function KeyRow({ item, canSplit }: { item: ApiKey; canSplit: boolean }) {
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [limit, setLimit] = useState("");
   const changed = () => client.invalidateQueries({ queryKey: ["keys"] });
   const revoke = useMutation({ mutationFn: () => api.revokeKey(item.id), onSettled: changed });
+  // Its history and budget move too: everything on screen may change.
+  const split = useMutation({ mutationFn: () => api.splitKey(item.id), onSettled: () => client.invalidateQueries() });
   const change = useMutation({
     mutationFn: (cap: number | null) => api.changeKey(item.id, cap),
     onSuccess: () => {
@@ -115,18 +117,24 @@ function KeyRow({ item }: { item: ApiKey }) {
         )}
       </Cell>
       <Cell label="Last used">{ago(item.last_used_at)}</Cell>
-      <div className="lg:text-right">
+      <div className="flex flex-wrap gap-2 lg:flex-col lg:items-end">
+        {canSplit && !item.admin && item.cap_usd !== null && (
+          <Confirm trigger={<Button size="sm" color="secondary" isDisabled={split.isPending}>Give own user</Button>} title={`Give ${item.label} its own user?`} action="Give own user" onConfirm={() => split.mutate()}>
+            The key keeps working, unchanged. Its past calls and today's spending move to a user named {item.label}, with {usd(item.cap_usd)} a day, which you manage on the People page. If the key was moved from the server, your own budget goes down by that much. Moving it back is not built.
+          </Confirm>
+        )}
         <Confirm trigger={<Button size="sm" color="secondary-destructive">Revoke</Button>} title={`Revoke ${item.label}?`} action="Revoke" onConfirm={() => revoke.mutate()}>
           Whatever uses this key stops working at once. This cannot be undone.
         </Confirm>
       </div>
+      {split.error && <Failed error={split.error} />}
       {revoke.error && <Failed error={revoke.error} />}
       {change.error && <Failed error={change.error} />}
     </li>
   );
 }
 
-const KEY_COLUMNS = "grid grid-cols-2 items-center gap-x-6 gap-y-2 lg:grid-cols-[minmax(10rem,1fr)_11rem_14rem_8rem_6rem]";
+const KEY_COLUMNS = "grid grid-cols-2 items-center gap-x-6 gap-y-2 lg:grid-cols-[minmax(9rem,1fr)_11rem_13rem_7rem_8.5rem]";
 
 /** A value under its name on a phone; on a wide screen the header row names it. */
 const Cell = ({ label, children }: { label: string; children: ReactNode }) => (

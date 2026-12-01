@@ -18,9 +18,9 @@ function allowancesOf(c: Context<AppEnv>, { name, label, person }: PersonClient)
   };
   const ceiling = config.SIGNED_IN_DAILY_BUDGET_USD;
   return [
-    // The owner hears of their own keys' caps (an app of theirs stopping); a person's small cap is no news.
+    // The owner hears of their own keys' and apps' caps (an app of theirs stopping); a person's small cap is no news.
     ...(person.key?.capUsd === undefined ? [] : [{ budget: keyBudget(name, person.key.id), capUsd: person.key.capUsd, ...(person.ownsServer ? watch(label ?? name, person.key.capUsd) : {}) }]),
-    { budget: name, capUsd: person.capUsd, ...(person.ownsServer ? watch(name, person.capUsd) : {}) },
+    { budget: name, capUsd: person.capUsd, ...(person.ownsServer || person.app ? watch(person.app ?? name, person.capUsd) : {}) },
     ...(person.underCeiling ? [{ budget: SIGNED_IN_BUDGET, capUsd: ceiling, ...watch("signed-in people", ceiling) }] : []),
   ];
 }

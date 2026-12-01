@@ -91,6 +91,11 @@ export async function moveUsage(log: BudgetNamespaceLike, from: string, to: stri
   await ask(log, LogPath.Move, { from, to });
 }
 
+/** File one key's past calls under another client. */
+export async function moveKeyUsage(log: BudgetNamespaceLike, from: string, key: string, to: string): Promise<void> {
+  await ask(log, LogPath.MoveKey, { from, key, to });
+}
+
 /** The website's analytics of one client; the caller has checked who may see it. */
 export async function analyticsOf(client: string, input: AnalyticsInput, log: BudgetNamespaceLike, now = new Date()): Promise<Analytics> {
   return AnalyticsSchema.parse(await ask(log, LogPath.Analytics, { ...input, client, now: now.getTime() }));

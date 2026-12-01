@@ -21,10 +21,11 @@ export function PersonRow({ person, isMe, tools, defaultCap }: { person: AdminPe
           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-primary">
             {person.name || person.email}
             {person.role === "admin" && <Badge type="pill-color" size="sm" color="brand">admin</Badge>}
+            {person.is_app && <Badge type="pill-color" size="sm" color="gray">app</Badge>}
             {!person.approved && !person.blocked && <Badge type="pill-color" size="sm" color="warning">waiting</Badge>}
             {person.blocked && <Badge type="pill-color" size="sm" color="error">blocked</Badge>}
           </p>
-          <p className="text-sm break-all text-tertiary">{person.email} · {person.client} · {person.accounts.join(", ")}</p>
+          <p className="text-sm break-all text-tertiary">{(person.is_app ? ["An app's key, no sign-in", person.client] : [person.email, person.client, person.accounts.join(", ")]).join(" · ")}</p>
         </div>
         <p className="text-sm text-tertiary tabular-nums">{usd(person.spent_usd)} of {usd(person.cap_usd)} today</p>
         <p className="text-sm text-tertiary">Seen {ago(person.last_seen_at)}</p>
@@ -83,10 +84,10 @@ function Editor({ person, isMe, tools, defaultCap }: { person: AdminPerson; isMe
               <Button size="sm" color="secondary" onPress={() => change.mutate({ blocked: false })}>Unblock</Button>
             ) : (
               <Confirm trigger={<Button size="sm" color="secondary-destructive">{person.approved ? "Block" : "Refuse"}</Button>} title={`${person.approved ? "Block" : "Refuse"} ${person.name || person.email}?`} action={person.approved ? "Block" : "Refuse"} onConfirm={() => change.mutate({ blocked: true })}>
-                Their keys and connected apps stop working at once, and they cannot use the site. You can unblock them.
+                {person.is_app ? "Its key stops working at once." : "Their keys and connected apps stop working at once, and they cannot use the site."} {" "}You can unblock {person.is_app ? "it" : "them"}.
               </Confirm>
             )}
-            {person.approved && <Confirm
+            {person.approved && !person.is_app && <Confirm
               trigger={<Button size="sm" color="secondary">{person.role === "admin" ? "Make a user" : "Make an admin"}</Button>}
               title={person.role === "admin" ? `Make ${person.name || person.email} a user?` : `Make ${person.name || person.email} an admin?`}
               action={person.role === "admin" ? "Make a user" : "Make an admin"}
