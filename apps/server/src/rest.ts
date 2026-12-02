@@ -52,6 +52,9 @@ import type { z } from "zod";
 import { secondsUntilReset, spendingReport, spentToday } from "./budget.js";
 import { budgetHeaders, rateLimitPolicyHeaders, resultHeaders, type CallBudget } from "./call-headers.js";
 import { ClientRole, clientNames, configuredClients, mayUse, UsageTool, type Client } from "./clients.js";
+import { accountsFor } from "./accounts/accounts.js";
+import { personByClient } from "./accounts/people.js";
+import { giveKeyOwnUser } from "./accounts/split-key.js";
 import { Path, type AppEnv } from "./http/context.js";
 import { rateKey } from "./http/person-limits.js";
 import { fromQuery } from "./query.js";
@@ -59,7 +62,7 @@ import { batchSize, chargeCalls, rateLimited } from "./rate-limit.js";
 import { dashboardData, UsageRoute, usageLogFor, usageSummary, type UsageDeps } from "./usage/api.js";
 import { DashboardInputSchema, UsageInputSchema, UsageLogInputSchema } from "./usage/schema.js";
 
-export const AdminRoute = { Providers: "/v1/admin/providers", Spending: "/v1/admin/spending", Cache: "/v1/admin/cache" } as const;
+export const AdminRoute = { Providers: "/v1/admin/providers", Spending: "/v1/admin/spending", Cache: "/v1/admin/cache", SplitKey: "/v1/admin/keys/:id/split" } as const;
 
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...headers } });
@@ -144,6 +147,20 @@ restRoutes.all(AdminRoute.Cache, adminOnly, async (c) => {
   const key = c.req.query("cache_key");
   if (!key) return errorResponse(new McpyError(ErrorCode.InvalidInput, "cache_key is required: the full cache key, as mcpy.cache.key in a log shows it"));
   return json(await c.get("inspectCache")(key));
+});
+
+/** As the website's button: one of the calling admin's own keys gets a user of its own. Safe to ask again. */
+restRoutes.post(AdminRoute.SplitKey, adminOnly, async (c) => {
+  const config = c.get("config");
+  const accounts = accountsFor(c.env, config);
+  const caller = c.get("client");
+  try {
+    const owner = accounts && caller.person ? await personByClient(accounts.db, caller.name, config) : undefined;
+    if (!accounts || !owner) throw new McpyError(ErrorCode.Forbidden, "only a signed-up admin's key can give its keys their own user");
+    return json(await giveKeyOwnUser(accounts.db, c.env, owner, c.req.param("id"), config));
+  } catch (err) {
+    return errorResponse(asMcpyError(err));
+  }
 });
 
 restRoutes.all(AdminRoute.Providers, adminOnly, (c) => {
