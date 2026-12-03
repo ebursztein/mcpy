@@ -39,6 +39,7 @@ const SCHEMA = [
 const ADDED_COLUMNS: readonly [name: string, type: string][] = [
   ["error_detail", "TEXT"],
   ["key_label", "TEXT"],
+  ["app", "TEXT"],
 ];
 
 export function migrate(sql: SqlLike): void {
@@ -62,9 +63,9 @@ export function insertRows(sql: SqlLike, rows: readonly CallRow[], now = Date.no
   addToRollups(sql, parsed);
   for (const r of parsed) {
     sql.exec(
-      `INSERT INTO calls (time, client, key_label, call_id, tool, query, domain, store, search_type, args, transport, backend_id, status, error, error_detail, cache, cache_hit, attempts, duration_ms, cost_usd, results)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      Date.parse(r.time), r.client, nul(r.key_label), r.call_id, r.tool, nul(r.query), nul(r.domain), nul(r.store), nul(r.search_type), JSON.stringify(r.args), nul(r.transport),
+      `INSERT INTO calls (time, client, key_label, app, call_id, tool, query, domain, store, search_type, args, transport, backend_id, status, error, error_detail, cache, cache_hit, attempts, duration_ms, cost_usd, results)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      Date.parse(r.time), r.client, nul(r.key_label), nul(r.app), r.call_id, r.tool, nul(r.query), nul(r.domain), nul(r.store), nul(r.search_type), JSON.stringify(r.args), nul(r.transport),
       backendId(sql, r.backend), r.status, nul(r.error), nul(r.error_detail), nul(r.cache), r.cache_hit ? 1 : 0, nul(r.attempts), r.duration_ms, r.cost_usd, nul(r.results),
     );
   }
@@ -157,6 +158,7 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
     time: new Date(Number(r["time"])).toISOString(),
     client: r["client"],
     ...opt("key_label"),
+    ...opt("app"),
     call_id: r["call_id"],
     tool: r["tool"],
     ...opt("query"),

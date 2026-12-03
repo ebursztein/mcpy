@@ -8,7 +8,7 @@
  */
 
 import { CacheStatus, CacheStatusSchema, Operation, runFetchBatch, SearchTypeSchema, toMcpyError, type CallContext, type Mcpy, type McpyApi, type SpendLimit } from "mcpy";
-import { CallStatus, CallStatusSchema, type CallStatus as Status, MAX_ARGS_CHARS, MAX_ERROR_DETAIL_CHARS, MAX_QUERY_CHARS, UNLOGGED_ARGS, type CallRow } from "./schema.js";
+import { CallStatus, CallStatusSchema, type CallStatus as Status, MAX_ARGS_CHARS, MAX_APP_CHARS, MAX_ERROR_DETAIL_CHARS, MAX_QUERY_CHARS, UNLOGGED_ARGS, type CallRow } from "./schema.js";
 
 type Input = Record<string, unknown>;
 type Meta = { cache?: string; attempts?: number; cost_usd?: number };
@@ -32,7 +32,7 @@ function argsOf(input: Input): Record<string, unknown> {
 }
 
 /** What every row of one call shares. */
-function baseRow(tool: Operation, input: Input, ctx: { client: string; keyLabel?: string; callId: string; started: number; transport?: CallContext["transport"] }) {
+function baseRow(tool: Operation, input: Input, ctx: { client: string; keyLabel?: string; app?: string; callId: string; started: number; transport?: CallContext["transport"] }) {
   // crypto and stock calls name symbols, not a URL or a query: their symbols stand in for the query.
   const symbols = Array.isArray(input["symbols"])
     ? input["symbols"].filter((s): s is string => typeof s === "string").join(",")
@@ -45,6 +45,7 @@ function baseRow(tool: Operation, input: Input, ctx: { client: string; keyLabel?
     time: new Date(ctx.started).toISOString(),
     client: ctx.client,
     ...(ctx.keyLabel ? { key_label: ctx.keyLabel } : {}),
+    ...(ctx.app ? { app: ctx.app } : {}),
     call_id: ctx.callId,
     tool,
     ...(text(input["url"] ?? input["query"], MAX_QUERY_CHARS) ? { query: text(input["url"] ?? input["query"], MAX_QUERY_CHARS) } : {}),
@@ -152,19 +153,25 @@ const METHODS: Record<Logged, Operation> = {
   stockFundamentals: Operation.StockFundamentals,
 };
 
+/** The calling program from its User-Agent: printable ASCII, trimmed and capped; nothing when there is none. */
+export function callingApp(userAgent: string | null | undefined): string | undefined {
+  const app = (userAgent ?? "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, MAX_APP_CHARS).trim();
+  return app || undefined;
+}
+
 /**
  * The SDK for one request, with every call logged as `client` (and the key's
  * label, when it has one). A batch is its fetches, each logged as a fetch of
  * its own; their rows are written together.
  */
-export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string; keyLabel?: string | undefined }, write: (rows: CallRow[]) => void): McpyApi {
+export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string; keyLabel?: string | undefined; app?: string | undefined }, write: (rows: CallRow[]) => void): McpyApi {
   const call = (method: Logged, writeRows: (rows: CallRow[]) => void, extra: CallContext = {}) => async (input: unknown) => {
     const started = Date.now();
     const spend = counting(context.spendLimit);
     let served: { provider: string; parts?: Record<string, string> } | undefined;
-    const { keyLabel, ...sdkContext } = context;
+    const { keyLabel, app, ...sdkContext } = context;
     const api = mcpy.with({ ...sdkContext, ...extra, spendLimit: spend, onServed: (s) => void (served = s) });
-    const ctx = { client: context.client, ...(keyLabel ? { keyLabel } : {}), callId: crypto.randomUUID(), started, transport: context.transport };
+    const ctx = { client: context.client, ...(keyLabel ? { keyLabel } : {}), ...(app ? { app } : {}), callId: crypto.randomUUID(), started, transport: context.transport };
     const args = input && typeof input === "object" && !Array.isArray(input) ? (input as Input) : {};
     try {
       const result = (await (api[method] as (i: unknown) => Promise<unknown>)(input)) as Input;

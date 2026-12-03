@@ -26,6 +26,25 @@ export function strictInput<T extends z.ZodRawShape>(shape: T, hints: Readonly<R
 }
 
 /**
+ * Accept and drop parameters a tool no longer takes. MCP clients keep the tool
+ * list they saw when the connector was added (ChatGPT, Claude desktop) and send
+ * the old parameters until someone refreshes it, so removing a parameter that
+ * changed nothing about the answer (a tuning knob) must not break them. A
+ * parameter that narrowed the answer (a filter) is refused with a hint instead.
+ * The advertised JSON Schema stays the current one; TypeScript callers see the
+ * current input type.
+ */
+export function retired<S extends z.ZodType>(schema: S, keys: readonly string[]): S {
+  const drop = (value: unknown) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const rest: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+    for (const key of keys) delete rest[key];
+    return rest;
+  };
+  return z.preprocess(drop, schema) as unknown as S;
+}
+
+/**
  * The schema as the MCP server sees it: the same JSON Schema for tools/list,
  * and a validator that accepts anything, so the raw arguments reach the
  * handler and `Mcpy.run` validates (and the usage log records) them.

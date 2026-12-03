@@ -14,6 +14,7 @@ import { z } from "zod";
 export const RETENTION_DAYS = 30;
 export const MAX_LOG_LIMIT = 500;
 export const MAX_QUERY_CHARS = 2_000;
+export const MAX_APP_CHARS = 100;
 export const MAX_ARGS_CHARS = 4_000;
 export const MAX_ERROR_DETAIL_CHARS = 1_000;
 /** Input fields never logged: they can carry credentials or large private payloads. */
@@ -32,6 +33,7 @@ export const CallRowSchema = z.object({
   time: z.string().datetime().describe("When the call started (UTC)"),
   client: z.string().min(1).max(64),
   key_label: z.string().max(64).optional().describe("Which of the client's keys made the call, when the key has a label (elie/claude)"),
+  app: z.string().max(MAX_APP_CHARS).optional().describe("The calling program, as its User-Agent names it (openai-mcp/1.0.0, PostmanRuntime/7.43.0, claude-code/2.1)"),
   call_id: z.string().min(1).max(64).describe("Rows of one call (a shopping_search has one per store) share it"),
   tool: OperationSchema,
   query: z.string().max(MAX_QUERY_CHARS).optional().describe("The URL (fetch, grep, shopping_item) or the search text"),

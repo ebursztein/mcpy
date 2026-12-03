@@ -41,6 +41,14 @@ Rules, each enforced by tests where possible:
    server hands raw arguments to the SDK and a bad call gets mcpy's error body
    and a usage-log row like any other. REST GET reads query strings by the
    route's schema (apps/server/src/query.ts): lists, numbers, booleans, JSON maps.
+8. **Removing a parameter is backward compatible.** ChatGPT and Claude desktop
+   keep the tool list they saw when the connector was added and send its
+   parameters until someone refreshes the connector; the MCP server cannot make
+   them refetch (it is stateless, so it does not advertise `listChanged`). A
+   removed tuning knob goes through `retired(schema, keys)`: accepted, dropped,
+   no longer advertised. A removed filter is refused with a hint naming where
+   it went. The usage log's `app` column (the caller's User-Agent) shows which
+   program sent a stale call.
 
 ## Cache
 
