@@ -156,9 +156,18 @@ const METHODS: Record<Logged, Operation> = {
  * The SDK for one request, with every call logged as `client` (and the key's
  * label, when it has one). A batch is its fetches, each logged as a fetch of
  * its own; their rows are written together.
+ *
+ * Each call is handed to `defer` (the Worker's waitUntil) as it starts: a
+ * caller that hangs up cancels its request, and without it a paid attempt
+ * already counted against the budget would never reach the log.
  */
 export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string; keyLabel?: string | undefined }, write: (rows: CallRow[]) => void): McpyApi {
-  const call = (method: Logged, writeRows: (rows: CallRow[]) => void, extra: CallContext = {}) => async (input: unknown) => {
+  const kept = <T>(work: Promise<T>): Promise<T> => {
+    context.defer?.(work.catch(() => undefined));
+    return work;
+  };
+  const call = (method: Logged, writeRows: (rows: CallRow[]) => void, extra: CallContext = {}) => (input: unknown) => kept(run(method, writeRows, extra, input));
+  const run = async (method: Logged, writeRows: (rows: CallRow[]) => void, extra: CallContext, input: unknown) => {
     const started = Date.now();
     const spend = counting(context.spendLimit);
     let served: { provider: string; parts?: Record<string, string> } | undefined;
@@ -178,14 +187,17 @@ export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string
     }
   };
   const api = Object.fromEntries(Object.keys(METHODS).map((m) => [m, call(m as Logged, write)])) as unknown as McpyApi;
-  api.fetchBatch = async (input) => {
-    const rows: CallRow[] = [];
-    const push = (r: CallRow[]) => void rows.push(...r);
-    try {
-      return await runFetchBatch((request, admit) => call("fetch", push, { admit })(request) as ReturnType<McpyApi["fetch"]>, input);
-    } finally {
-      if (rows.length) write(rows);
-    }
-  };
+  api.fetchBatch = (input) =>
+    kept(
+      (async () => {
+        const rows: CallRow[] = [];
+        const push = (r: CallRow[]) => void rows.push(...r);
+        try {
+          return await runFetchBatch((request, admit) => call("fetch", push, { admit })(request) as ReturnType<McpyApi["fetch"]>, input);
+        } finally {
+          if (rows.length) write(rows);
+        }
+      })(),
+    );
   return api;
 }
