@@ -53,7 +53,8 @@ tables are missing, sign-in and people's credentials fail; `MCPY_CLIENTS` keys k
   works, the secret can be deleted; until then it only serves keys while the database is down.
 - **Give own user** on one of your keys makes its app a user of its own, with the key's limit as its budget:
   today's spending and past calls move with it, and your usage no longer shows them. The key does not change.
-  No one signs in as it; change or block it on the People page.
+  No one signs in as it; change or block it on the People page. With an admin key, without the website:
+  `POST /v1/admin/keys/<key id>/split` does the same for that admin's own keys.
 - **Block** stops a person's keys, apps and pages at once. Nothing is deleted.
 - The shared ceiling pages once when it runs low and once when it stops someone; one person reaching their own
   cap does not page.

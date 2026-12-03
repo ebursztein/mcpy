@@ -8,8 +8,11 @@
 import { ErrorCode, McpyError } from "mcpy";
 import { z } from "zod";
 import type { ServerEnv } from "../env.js";
+import { moveSpend, spentToday, type BudgetNamespaceLike } from "../budget.js";
+import { moveKeyUsage } from "../usage/api.js";
 import { randomId } from "./hash.js";
 import type { Person } from "./people.js";
+import { keyBudget } from "./spending.js";
 
 /** A name that cannot receive mail (RFC 2606), so no sign-in can ever claim it. */
 const emailOf = (clientName: string) => `${clientName}@apps.invalid`;
@@ -55,4 +58,25 @@ export async function splitKey(db: D1Database, owner: Person, id: string, config
   ]);
   if (!taken?.meta.changes) throw new McpyError(ErrorCode.NotFound, "no such key");
   return { label: key.label, client };
+}
+
+/** The bindings the rest of a move needs: today's spending and the call history. */
+export interface SplitStores {
+  BUDGET?: BudgetNamespaceLike | undefined;
+  USAGE?: BudgetNamespaceLike | undefined;
+}
+
+/**
+ * The whole move, for the website and the admin API alike: the key's user,
+ * then today's spending, then its history. Asked again, it finishes what is left.
+ */
+export async function giveKeyOwnUser(db: D1Database, stores: SplitStores, owner: Person, id: string, config: Pick<ServerEnv, "PERSON_DAILY_BUDGET_USD">): Promise<SplitKey> {
+  const split = await splitKey(db, owner, id, config);
+  if (stores.BUDGET) {
+    const own = keyBudget(owner.clientName, id);
+    // Read and given back at once: asked again, there is nothing left to move.
+    await moveSpend(stores.BUDGET, await spentToday(stores.BUDGET, own), [own, owner.clientName], split.client);
+  }
+  if (stores.USAGE) await moveKeyUsage(stores.USAGE, owner.clientName, split.label, split.client);
+  return split;
 }

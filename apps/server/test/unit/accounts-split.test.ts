@@ -130,6 +130,33 @@ describe("giving a key its own user", () => {
   });
 });
 
+describe("giving a key its own user with an admin key", () => {
+  const viaKey = (env: Env, keyId: string, key = ELIE) => call(`/v1/admin/keys/${keyId}/split`, { env, key, body: {} });
+
+  it("does what the website's button does", async () => {
+    const { env, id, me, people } = await setUp();
+    await search(env, MINE, 1);
+    const response = await viaKey(env, id("deepmine"));
+    const { client } = (await response.json()) as { client: string };
+    expect(response.status).toBe(200);
+    expect((await me()).budget).toMatchObject({ cap_usd: 1.25, spent_usd: 0 });
+    expect((await people()).find((p) => p.client === client)).toMatchObject({ is_app: true, cap_usd: 0.06, spent_usd: COST });
+    expect(((await (await call("/v1/usage", { env, key: MINE })).json()) as { client: string }).client).toBe(client);
+    expect((await viaKey(env, id("deepmine"))).status).toBe(200);
+  });
+
+  it("is refused for a key that is not an admin's, and for an admin key's own key", async () => {
+    const { env, id } = await setUp();
+    expect((await viaKey(env, id("deepmine"), MINE)).status).toBe(403);
+    expect((await viaKey(env, id("elie"))).status).toBe(400);
+  });
+
+  it("is refused for a server key that was never moved into an account", async () => {
+    const env = siteEnv({ MCPY_CLIENTS: `elie:${ELIE}:admin,deepmine:${MINE}`, CLIENT_DAILY_BUDGETS_USD: "deepmine:0.06" });
+    expect((await viaKey(env, "anything")).status).toBe(403);
+  });
+});
+
 describe("moving one key's rows", () => {
   const NOW = Date.parse("2026-11-30T15:30:00Z");
   const row = (i: number, client: string, label?: string): CallRow => ({ time: new Date(NOW - i * 1_000).toISOString(), client, ...(label ? { key_label: label } : {}), call_id: `c${i}`, tool: "fetch", domain: "a.example", args: {}, status: "ok", cache_hit: false, duration_ms: 10, cost_usd: 0.01 });

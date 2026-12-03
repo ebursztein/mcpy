@@ -3,17 +3,17 @@
 import { Hono } from "hono";
 import { ErrorCode, McpyError } from "mcpy";
 import { approvedEmail } from "../accounts/email.js";
-import { splitKey } from "../accounts/split-key.js";
+import { giveKeyOwnUser } from "../accounts/split-key.js";
 import { moveKeys, serverKeys, unmovedClients } from "../accounts/move-keys.js";
 import { changePerson, listPeople, PEOPLE_PAGE, PeopleQuerySchema, PersonChangeSchema, personByClient, underCeiling, type Person } from "../accounts/people.js";
-import { keyBudget, SIGNED_IN_BUDGET } from "../accounts/spending.js";
+import { SIGNED_IN_BUDGET } from "../accounts/spending.js";
 import { decideTopUp, listTopUps, TopUpDecisionSchema } from "../accounts/topups.js";
-import { moveSpend, spentToday } from "../budget.js";
+import { spentToday } from "../budget.js";
 import { ALL_TOOLS, ClientRole, clientNames, configuredClients } from "../clients.js";
 import type { AppEnv } from "../http/context.js";
 import { fromQuery } from "../query.js";
 import { json } from "../rest.js";
-import { moveKeyUsage, moveUsage } from "../usage/api.js";
+import { moveUsage } from "../usage/api.js";
 import { emailPerson } from "./notify.js";
 import { adminOnly, bodyOf, parsed, usageOf } from "./context.js";
 
@@ -94,15 +94,4 @@ adminRoutes.post("/server-keys/move", async (c) => {
   return json(result);
 });
 /** One of the admin's keys into a user of its own, with today's spending and its history. Safe to ask again: it moves what is left. */
-adminRoutes.post("/keys/:id/split", async (c) => {
-  const owner = c.get("person");
-  const id = c.req.param("id");
-  const { label, client } = await splitKey(c.get("accounts").db, owner, id, c.get("config"));
-  if (c.env.BUDGET) {
-    const own = keyBudget(owner.clientName, id);
-    // Read and given back at once: asked again, there is nothing left to move.
-    await moveSpend(c.env.BUDGET, await spentToday(c.env.BUDGET, own), [own, owner.clientName], client);
-  }
-  if (c.env.USAGE) await moveKeyUsage(c.env.USAGE, owner.clientName, label, client);
-  return json({ label, client });
-});
+adminRoutes.post("/keys/:id/split", async (c) => json(await giveKeyOwnUser(c.get("accounts").db, c.env, c.get("person"), c.req.param("id"), c.get("config"))));
