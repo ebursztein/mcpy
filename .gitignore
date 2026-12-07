@@ -9,3 +9,7 @@ coverage/
 dist/
 .vitest/
 *.tgz
+
+# Keys kept on this machine only
+.secrets/
+*.p8

@@ -1,6 +1,7 @@
 /** The stock MCP tools (stock_quote, stock_history, stock_fundamentals): mounted by registerMcpyTools, rendered here. */
 
 import type { McpServer } from "@modelcontextprotocol/server";
+import { advertised } from "./api/input.js";
 import { ToolName } from "./api/routes.js";
 import { toMcpyError } from "./errors.js";
 import type { McpyApi } from "./schemas.js";
@@ -68,42 +69,45 @@ export function renderStockFundamentals(r: StockFundamentalsResult): string {
   return `${head}\n${years.join("\n") || "No fiscal years."}${balance}\n(cache: ${r.meta.cache}; every field is in structuredContent)`;
 }
 
-export function registerStockTools(server: McpServer, api: McpyApi): void {
+export function registerStockTools(server: McpServer, api: McpyApi, allowed: ReadonlySet<string>): void {
   const fail = (err: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(toMcpyError(err).toJSON()) }], isError: true });
   const answer = <R>(render: (r: R) => string) => (r: R) => ({ content: [{ type: "text" as const, text: render(r) }], structuredContent: r as unknown as Record<string, unknown> });
-  server.registerTool(
-    ToolName.StockQuote,
-    {
-      title: "Stock Quote",
-      description:
-        `Latest price of up to ${MAX_QUOTE_SYMBOLS} stocks, ETFs, funds, indices (^GSPC) or currencies (EURUSD=X); not crypto (crypto_coin, crypto_market): price, change since the previous close, day range, volume and 52-week range. Most exchanges (SAP.DE, 7203.T). Answers are at most max_age seconds old (default 60).`,
-      inputSchema: StockQuoteInputSchema,
-      outputSchema: StockQuoteResultSchema,
-      annotations: READ_ONLY,
-    },
-    async (input) => api.stockQuote(input).then(answer(renderStockQuote), fail),
-  );
-  server.registerTool(
-    ToolName.StockHistory,
-    {
-      title: "Stock History",
-      description: `One symbol's price history: open, high, low, close, adjusted close and volume per day, week or month, with dividends and splits. from/to are YYYY-MM-DD (default the last 30 days); at most ${MAX_HISTORY_BARS} bars a call, so use week or month bars for long ranges.`,
-      inputSchema: StockHistoryInputSchema,
-      outputSchema: StockHistoryResultSchema,
-      annotations: READ_ONLY,
-    },
-    async (input) => api.stockHistory(input).then(answer(renderStockHistory), fail),
-  );
-  server.registerTool(
-    ToolName.StockFundamentals,
-    {
-      title: "Stock Fundamentals",
-      description:
-        "A US-listed company's fundamentals from its annual and quarterly reports (10-K, 10-Q): per fiscal year revenue, gross profit, operating income, net income, diluted EPS, operating cash flow, capex, free cash flow and the year-end balance sheet; plus the latest balance sheet and shares outstanding. In USD.",
-      inputSchema: StockFundamentalsInputSchema,
-      outputSchema: StockFundamentalsResultSchema,
-      annotations: READ_ONLY,
-    },
-    async (input) => api.stockFundamentals(input).then(answer(renderStockFundamentals), fail),
-  );
+  if (allowed.has(ToolName.StockQuote))
+    server.registerTool(
+      ToolName.StockQuote,
+      {
+        title: "Stock Quote",
+        description:
+          `Latest price of up to ${MAX_QUOTE_SYMBOLS} stocks, ETFs, funds, indices (^GSPC) or currencies (EURUSD=X); not crypto (crypto_coin, crypto_market): price, change since the previous close, day range, volume and 52-week range. Most exchanges (SAP.DE, 7203.T). Answers are at most max_age seconds old (default 60).`,
+        inputSchema: advertised(StockQuoteInputSchema),
+        outputSchema: StockQuoteResultSchema,
+        annotations: READ_ONLY,
+      },
+      async (input) => api.stockQuote(input).then(answer(renderStockQuote), fail),
+    );
+  if (allowed.has(ToolName.StockHistory))
+    server.registerTool(
+      ToolName.StockHistory,
+      {
+        title: "Stock History",
+        description: `One symbol's price history: open, high, low, close, adjusted close and volume per day, week or month, with dividends and splits. from/to are YYYY-MM-DD (default the last 30 days); at most ${MAX_HISTORY_BARS} bars a call, so use week or month bars for long ranges.`,
+        inputSchema: advertised(StockHistoryInputSchema),
+        outputSchema: StockHistoryResultSchema,
+        annotations: READ_ONLY,
+      },
+      async (input) => api.stockHistory(input).then(answer(renderStockHistory), fail),
+    );
+  if (allowed.has(ToolName.StockFundamentals))
+    server.registerTool(
+      ToolName.StockFundamentals,
+      {
+        title: "Stock Fundamentals",
+        description:
+          "A US-listed company's fundamentals from its annual and quarterly reports (10-K, 10-Q): per fiscal year revenue, gross profit, operating income, net income, diluted EPS, operating cash flow, capex, free cash flow and the year-end balance sheet; plus the latest balance sheet and shares outstanding. In USD.",
+        inputSchema: advertised(StockFundamentalsInputSchema),
+        outputSchema: StockFundamentalsResultSchema,
+        annotations: READ_ONLY,
+      },
+      async (input) => api.stockFundamentals(input).then(answer(renderStockFundamentals), fail),
+    );
 }

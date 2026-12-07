@@ -244,13 +244,13 @@ describe("MCP against elie.net", () => {
 
   const INIT = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "mcpy-e2e", version: "0.0.0" } };
 
-  it("initializes and lists exactly the twelve mcpy tools plus usage and usage_log", async () => {
+  it("initializes and lists every mcpy tool plus usage and usage_log", async () => {
     const init = await rpc("initialize", INIT);
     expect(init.response.status).toBe(200);
     expect(init.message.result?.serverInfo).toMatchObject({ name: "mcpy" });
     const list = await rpc("tools/list", {});
     const names = ((list.message.result?.tools ?? []) as { name: string }[]).map((t) => t.name).sort();
-    expect(names).toEqual([ToolName.Fetch, ToolName.Grep, ToolName.Search, ToolName.Papers, ToolName.Shopping, ToolName.ShoppingItem, ToolName.CryptoMarket, ToolName.CryptoCoin, ToolName.StockQuote, ToolName.StockHistory, ToolName.StockFundamentals, ToolName.RealEstateFrProperty, "usage", "usage_log"].sort());
+    expect(names).toEqual([...Object.values(ToolName), "usage", "usage_log"].sort());
   });
 
   it("accepts the key as ?key= on /mcp", async () => {

@@ -50,16 +50,11 @@ import {
   type StockQuoteInput,
   type StockQuoteResult,
 } from "./schemas-stocks.js";
-import {
-  ShoppingItemInputSchema,
-  ShoppingItemResultSchema,
-  ShoppingSearchInputSchema,
-  ShoppingSearchResultSchema,
-  type ShoppingItemInput,
-  type ShoppingItemResult,
-  type ShoppingSearchInput,
-  type ShoppingSearchResult,
-} from "./services/shopping/schema.js";
+import { ShoppingSearchInputSchema, ShoppingSearchResultSchema, type ShoppingSearchInput, type ShoppingSearchResult } from "./services/shopping/schema.js";
+import { ShoppingItemInputSchema, ShoppingItemResultSchema, type ShoppingItemInput, type ShoppingItemResult } from "./services/shopping/item-schema.js";
+import { ShoppingFashionInputSchema, type ShoppingFashionInput } from "./services/shopping/fashion.js";
+import { ShoppingSimilarInputSchema, ShoppingSimilarResultSchema, type ShoppingSimilarInput, type ShoppingSimilarResult } from "./services/shopping/similar.js";
+import { ShoppingCardsInputSchema, type ShoppingCardsInput } from "./services/shopping/cards.js";
 
 export interface McpyClientOptions {
   /** e.g. https://tools.example.com */
@@ -105,8 +100,20 @@ export class McpyClient implements McpyApi {
     return this.post(RestRoute.Shopping, ShoppingSearchInputSchema, ShoppingSearchResultSchema, input);
   }
 
+  shoppingCards(input: ShoppingCardsInput): Promise<ShoppingSearchResult> {
+    return this.post(RestRoute.ShoppingCards, ShoppingCardsInputSchema, ShoppingSearchResultSchema, input);
+  }
+
   shoppingItem(input: ShoppingItemInput): Promise<ShoppingItemResult> {
     return this.post(RestRoute.ShoppingItem, ShoppingItemInputSchema, ShoppingItemResultSchema, input);
+  }
+
+  shoppingFashion(input: ShoppingFashionInput): Promise<ShoppingSearchResult> {
+    return this.post(RestRoute.ShoppingFashion, ShoppingFashionInputSchema, ShoppingSearchResultSchema, input);
+  }
+
+  shoppingSimilar(input: ShoppingSimilarInput): Promise<ShoppingSimilarResult> {
+    return this.post(RestRoute.ShoppingSimilar, ShoppingSimilarInputSchema, ShoppingSimilarResultSchema, input);
   }
 
   cryptoMarket(input: CryptoMarketInput): Promise<CryptoMarketResult> {

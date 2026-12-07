@@ -30,10 +30,13 @@ which tool to use when, errors, and safety rules.
 | `web_grep` | `GET\|POST /v1/grep` | Find lines in a page (regex or plain text), with context |
 | `web_search` | `GET\|POST /v1/search` | Search the web, news, images, videos, shopping, jobs or places |
 | `paper_search` | `GET\|POST /v1/papers` | Search scholarly papers: authors, year, venue, citations, abstract, free PDF |
-| `shopping_search` | `GET\|POST /v1/shopping` | Search marketplaces' listings, store by store |
-| `shopping_item` | `GET\|POST /v1/shopping/item` | One product page's price, condition and seller |
-| `crypto_market` | `GET\|POST /v1/crypto/market` | The crypto market now: totals and up to 40 coins |
-| `crypto_coin` | `GET\|POST /v1/crypto/coin` | A few coins day by day: price, network, issuance, hashprice |
+| `shopping_search` | `POST /v1/shopping` | Listings across marketplaces, classifieds and auction sites, one row per listing, with per-site reports |
+| `shopping_cards` | `POST /v1/shopping/cards` | `shopping_search` for trading cards: game, card grade, printed language; every seller's offer on card marketplaces |
+| `shopping_fashion` | `POST /v1/shopping/fashion` | `shopping_search` for clothes, shoes and bags: The RealReal, Poshmark, Gilt, Vinted, eBay by default; resale grade (very good or better unless told), size, color |
+| `shopping_similar` | `POST /v1/shopping/similar` | Listings like one listing (its marketplace and id): exact, style, cheaper, same brand, category or shape, ranked |
+| `shopping_item` | `POST /v1/shopping/item` | One listing in full: description, photos (the first attached), item specifics; for fashion, measurements, condition notes, disclosed defects, return policy |
+| `crypto_market` | `GET\|POST /v1/crypto/market` | Coins as they are now, with whole-market totals |
+| `crypto_coin` | `GET\|POST /v1/crypto/coin` | A few coins day by day |
 | `stock_quote` | `GET\|POST /v1/stocks/quote` | Latest price of up to 25 stocks, ETFs, funds, indices or currencies, on most exchanges (crypto: `crypto_coin`, `crypto_market`) |
 | `stock_history` | `GET\|POST /v1/stocks/history` | One symbol's daily, weekly or monthly bars, with dividends and splits |
 | `stock_fundamentals` | `GET\|POST /v1/stocks/fundamentals` | A US-listed company's fiscal years from its annual reports, latest balance sheet and shares outstanding |
@@ -56,7 +59,7 @@ which tool to use when, errors, and safety rules.
 - `type`: `web`, `news`, `images`, `videos`, `shopping`, `jobs`, `places`.
 - `recency`: `hour`, `day`, `week`, `month`, `year`. `device`: `desktop`, `mobile`.
 - `country` / `language`: two-letter codes (`us`, `fr`, `en`). Hints: a source that cannot honor them still answers.
-- `sites` / `exclude_sites`: hostnames (comma-separated in GET query strings).
+- `sites` / `exclude_sites`: hostnames.
 - `mode`: `fast` (first source that answers) or `thorough` (every source that supports the request, merged; results carry `sources`, the number of sources that returned them).
 - `render: true`: run the page's JavaScript in a real browser first, for pages that fill in their content with scripts; `wait_ms` (up to 15,000) gives it extra time. Only sources that render are tried; `no_providers` when the server has none.
 - `method`: `GET` (default), `HEAD`, or `POST`, `PUT`, `PATCH`, `DELETE` with a `body` (up to 100,000 characters) for APIs that take one; a JSON body without a `Content-Type` header is sent as `application/json`. Only a direct request sends a method other than GET (no paid fallback). A POST or PATCH is never sent twice unless the target answers 408, 425 or 429; PUT and DELETE retry as GETs do. `headers`: up to 20 extra request headers (`Host`, `Content-Length` and connection headers are refused). Method, body, headers and `render` are all part of the cache key. These fields need POST /v1/fetch with a JSON body.
@@ -64,24 +67,35 @@ which tool to use when, errors, and safety rules.
 - Batch: `POST /v1/fetch/batch` with `{"requests": [...]}` takes up to 64 fetch inputs and answers each in order, `{"result": ...}` or `{"error": ...}`; one failing never fails the others; give a request an `id` and its answer carries it. Every request is looked up in the cache at once (one KV read for the whole batch) and what the cache answers is answered right away; only requests that must call a site wait, at most 6 in flight, 4 to any one site. Identical reads in a batch are fetched once (every write is sent), and a request still waiting to call its site after 25 s is answered `timeout` without being sent. Each request is a fetch of its own (its `max_age`, `free_only`, spending, usage row), and each request counts against the per-key rate limit as the call it replaces: a batch of N counts N, and one the limit has no room for is refused (429) before any of it runs. `meta` totals `cost_usd`, `fetched`, `deduplicated`, `cache_hits` and `failed`. SDK: `mcpy.fetchBatch({ requests })`.
 - Long pages: pass the returned `next_offset` as `offset`, with the returned `version`, to read on (every part then comes from the same copy of the page), or pass a `script` (`export default (page) => value`) that runs on the whole page and returns only what it extracts, as JSON. Pages too long for one call come with a `tip` saying so.
 
+A parameter a tool does not take is refused (`invalid_input`, message
+`unsupported parameter`, one detail per parameter), never ignored. MCP tools
+advertise this (`additionalProperties: false`).
+
+GET takes the same fields as query parameters, read by each tool's own schema:
+lists comma-separated or repeated (`marketplaces=ebay,cardmarket`), numbers
+and booleans as written (`min_price=12.5`, `literal=true`), maps as JSON
+(`attributes={"Set":["Base Set"]}`).
+
 Every call is logged (the `USAGE` Durable Object, one SQLite table, 30 days):
 client, tool, query (the URL or the search text), the other args as JSON
 (never headers, bodies, scripts or cursors), domain, store, search type,
-status, cache hit, attempts, time taken, estimated cost and the backend that
+status, the error and what the caller was told about it (`error_detail`),
+cache hit, attempts, time taken, estimated cost and the backend that
 served it (an opaque `backend_id`; admins also get its name); a
-`shopping_search` logs one row per store with that store's cost. A client
+`shopping_search` or `shopping_cards` logs one row per store with that store's cost. A client
 reads its own log: `GET /v1/usage` (calls, paid calls, cache hit rate,
 errors, cost and time by tool, domain, store, backend, search type and day, plus
 today's spend against its cap; `days=1..30`) and `GET /v1/usage/log` (rows,
 newest first; filter with `tool`, `domain`, `store`, `search_type`, `query`,
-`paid_only`, `errors_only`, `cache_hits_only`). MCP clients get the same as
+`key_label`, `paid_only`, `errors_only`, `cache_hits_only`; pass the returned
+`next_before` as `before` to read on). MCP clients get the same as
 the `usage` and `usage_log` tools. Admin clients may pass `client=<name>`, or
 `client=*` for every client.
 
 `GET /v1/admin/dashboard` (admin clients only) gives every client's usage at
 once, stacked by client x tool and day x tool, with today's spend against each
 cap. The maintainers' dashboard (dash.ly.tl, its own repository) reads it and
-`/v1/usage/log`; this server serves no pages.
+`/v1/usage/log`.
 
 Operators also get `GET /v1/admin/providers`, `GET /v1/admin/spending`
 (today's estimated spend and cap per client) and `GET /v1/admin/cache?cache_key=<key>`
@@ -103,7 +117,7 @@ npm install
 cp apps/server/.dev.vars.example apps/server/.dev.vars   # local secrets, never committed
 npm run dev                                              # http://localhost:8787
 
-npx wrangler secret put MCPY_CLIENTS -c apps/server/wrangler.jsonc   # name:key[:admin],...
+npx wrangler secret put MCPY_CLIENTS -c apps/server/wrangler.jsonc   # name[/label]:key[:admin][:tools],...
 npx wrangler secret put FIRECRAWL_API_KEY -c apps/server/wrangler.jsonc
 npm run deploy
 ```
@@ -111,13 +125,30 @@ npm run deploy
 Wrangler creates the KV namespace (cache), Analytics Engine dataset
 (metrics), rate limiter and spending Durable Object on first deploy. The `lytl` environment in
 `apps/server/wrangler.jsonc` is the maintainers' deployment at
-`tools.ly.tl`, a complete custom-domain example
+`omnitoolkit.app` (and `tools.ly.tl` while its clients move over), a complete custom-domain example
 (`npm run deploy -- --env lytl`).
+
+### The website
+
+Optionally, people sign in (GitHub, Google, Apple) and serve themselves: a daily budget, API keys, MCP
+clients connected by signing in, and charts of what they used and spent. Set-up is in
+[docs/SELF-SERVICE.md](docs/SELF-SERVICE.md); without it the server knows only the keys below.
 
 ### Clients and keys
 
-`MCPY_CLIENTS` lists `name:key[:admin]` entries (keys 24+ characters, may
-contain ":"). A key is accepted as `Authorization: Bearer`, `X-API-Key`, or
+`MCPY_CLIENTS` lists `name[/label]:key[:admin][:tools]` entries (keys 24+ characters, may
+contain ":"). A `+`-joined list of tool names limits what a client sees:
+`marianna:<key>:shopping_fashion+shopping_similar+shopping_item` lists only those
+three over MCP and gets 403 on every other REST route. Any MCP tool name works,
+plus `usage` and `usage_log` (the client's own usage); an unknown name stops the
+Worker from starting. Without a list a client has every tool its role may have.
+`USER_TOOLS` and `ADMIN_TOOLS` (vars, comma separated) cap each role:
+`USER_TOOLS=shopping_fashion,shopping_similar,shopping_item,usage` gives every
+user key at most those, and an entry listing more is refused at startup. Unset,
+a role may have every tool. A client may hold several keys, one per app, all under its one
+rate limit, daily cap and usage: `elie/claude:<key1>,elie/chatgpt:<key2>`. The
+label is logged with each call (`key_label`), so a leaked key can be found and
+replaced on its own; one name's keys need distinct labels and the same role. A key is accepted as `Authorization: Bearer`, `X-API-Key`, or
 `?key=` for web agents that can only be given a URL. Give those their own
 key: URLs can end up in browser history and proxy logs. (Cloudflare
 invocation logs, which record full URLs, are disabled in `wrangler.jsonc`.)
@@ -179,12 +210,16 @@ Pushover itself.
 | Var | Default | Purpose |
 | --- | --- | --- |
 | `MCPY_CLIENTS` (secret) | - | API clients |
+| `SITE_URL`, `AUTH_SECRET` (secret) | - | Turn the website on, with the `ACCOUNTS` database ([docs/SELF-SERVICE.md](docs/SELF-SERVICE.md), which also lists the sign-in credentials) |
+| `ADMIN_ACCOUNTS` | - | Signed-in admins, as `provider:account-id` |
+| `PERSON_DAILY_BUDGET_USD` / `SIGNED_IN_DAILY_BUDGET_USD` | `0.25` / `5` | Estimated USD a day for a signed-in person, and for all of them on that default together |
 | `PAGE_PROVIDERS` | `direct,cloudflare_browser,firecrawl,brightdata` | Page fallback order |
 | `SEARCH_PROVIDERS` | `serpent,firecrawl,brightdata` | Search fallback order (cheapest first) |
 | `PAPER_PROVIDERS` | `openalex,arxiv,pubmed,semantic_scholar` | Paper index order |
 | `CRYPTO_PROVIDERS` | `coinmetrics,kaspa,dash,mempool,coingecko,miningpoolstats` | Crypto sources, merged field by field |
 | `STOCK_PROVIDERS` | `yahoo,nasdaq,alphavantage,edgar` | Stock sources: quotes and history go down the list for the symbols earlier ones did not know; fundamentals come from filings |
 | `REALESTATE_FR_PROVIDERS` | `ban,cadastre,bdnb,rnic,ademe,dvf,georisques,gpu,carte_loyers,rent_caps_fr,bienici` | French real estate sources, all keyless; each answers its own part, and a part left out is reported in `coverage` |
+| `DECISION_PROVIDERS` | `clef,clef_flash` | Decision models, tried in order, 3 s each; they score how well listings match (`shopping_search`). Need a Workers AI binding named `AI` (`"ai": { "binding": "AI" }`); without it nothing is scored |
 | `LISTING_PROVIDERS` | `serpent` | Marketplace listing APIs, used only when no page source could fetch a shopping site's search page (today: the eBay sites) |
 | `ATTEMPT_TIMEOUT_MS` / `DEADLINE_MS` | `20000` / `60000` | Per attempt / per call |
 | `RETRIES` | `2` | Retries per upstream request |

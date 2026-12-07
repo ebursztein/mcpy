@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { strictInput } from "./api/input.js";
 import { enumOf } from "./enums.js";
 import { ResultMetaSchema } from "./schemas.js";
 import { CoverageSchema, DaySchema, EstimateSchema, factOf, HazardSchema, RiskLevelSchema, RuleStatusSchema } from "./schemas-realestate.js";
@@ -85,8 +86,7 @@ export const Transaction = transaction.values;
 export const TransactionSchema = transaction.schema;
 export type Transaction = z.infer<typeof TransactionSchema>;
 
-export const FrPropertyInputSchema = z
-  .object({
+export const FrPropertyInputSchema = strictInput({
     address: z.string().trim().min(5).max(300).optional().describe("Postal address in France, with the number, street and town"),
     url: z.url({ protocol: /^https?$/ }).max(2_000).optional().describe("A listing on bienici.com, pap.fr or seloger.com. Add address when you know it: ads hide it"),
     lat: z.number().min(-22).max(52).optional().describe("With lon: a point, when there is no address"),
@@ -97,7 +97,7 @@ export const FrPropertyInputSchema = z
     floor: z.number().int().min(-2).max(60).optional().describe("0 is the ground floor (rez-de-chaussée)"),
     asking_price_eur: z.number().positive().max(1e9).optional().describe("Compared with the estimate"),
     max_age: z.number().int().min(0).max(2_592_000).default(DEFAULT_PROPERTY_MAX_AGE_SECONDS).describe("Oldest cached answer to accept, in seconds (default a day; listings never older than an hour)"),
-  })
+})
   .refine((i) => (i.lat === undefined) === (i.lon === undefined), { message: "lat and lon go together", path: ["lon"] })
   .refine((i) => i.address !== undefined || i.url !== undefined || i.lat !== undefined, { message: "pass an address, a listing url, or lat and lon", path: ["address"] })
   .refine((i) => i.address === undefined || i.lat === undefined, { message: "pass an address or a point, not both", path: ["lat"] });

@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { strictInput } from "./api/input.js";
 import { ErrorBodySchema, FetchInputSchema, FetchResultSchema } from "./schemas.js";
 
 /**
@@ -20,7 +21,7 @@ export const FetchBatchRequestSchema = FetchInputSchema.extend({
   id: z.string().min(1).max(100).optional().describe("Echoed on this request's answer, to match it without counting positions"),
 });
 
-export const FetchBatchInputSchema = z.object({
+export const FetchBatchInputSchema = strictInput({
   requests: z
     .array(FetchBatchRequestSchema)
     .min(1)

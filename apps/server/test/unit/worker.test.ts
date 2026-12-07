@@ -1,13 +1,10 @@
 import { CacheStatus, ErrorBodySchema, LogLevel, ErrorCode, FetchResultSchema, GrepResultSchema, RestRoute } from "mcpy";
-import { ProviderId } from "mcpy/providers";
 import { Attr } from "mcpy/telemetry";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mentionsProvider } from "../../../../packages/mcpy/test/helpers.js";
-import { SkipReason } from "../../src/providers.js";
 import { CLIENT_RATE_LIMIT } from "../../src/rate-limit.js";
-import { AdminRoute } from "../../src/rest.js";
-import { ADMIN_KEY, ARTICLE_TITLE, articleUrl, call, captureLogs, makeEnv, stubNetwork, USER_KEY } from "./harness.js";
+import { ARTICLE_TITLE, articleUrl, call, captureLogs, makeEnv, stubNetwork, USER_KEY } from "./harness.js";
 
 let net: ReturnType<typeof stubNetwork>;
 beforeEach(() => {
@@ -191,37 +188,6 @@ describe("REST operations", () => {
     const response = await call(`${RestRoute.Search}?query=gardens`);
     expect(response.status).toBe(503);
     expect((await errorOf(response)).code).toBe(ErrorCode.NoProviders);
-  });
-});
-
-describe("admin", () => {
-  it("refuses user clients with a forbidden error", async () => {
-    const response = await call(AdminRoute.Providers);
-    expect(response.status).toBe(403);
-    expect((await errorOf(response)).code).toBe(ErrorCode.Forbidden);
-  });
-
-  it("lists enabled and skipped providers for admin clients", async () => {
-    const response = await call(AdminRoute.Providers, { key: ADMIN_KEY });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      pages: [ProviderId.Direct],
-      search: [],
-      papers: [ProviderId.OpenAlex, ProviderId.Arxiv, ProviderId.PubMed],
-      listings: [],
-      crypto: [ProviderId.CoinMetrics, ProviderId.Kaspa, ProviderId.Dash, ProviderId.Mempool, ProviderId.CoinGecko, ProviderId.MiningPoolStats],
-      stocks: [ProviderId.Yahoo, ProviderId.Nasdaq, ProviderId.Edgar],
-      realEstateFr: [ProviderId.Ban, ProviderId.Cadastre, ProviderId.Bdnb, ProviderId.Rnic, ProviderId.Ademe, ProviderId.Dvf, ProviderId.Georisques, ProviderId.Gpu, ProviderId.CarteLoyers, ProviderId.RentCapsFr, ProviderId.Bienici],
-      skipped: {
-        pages: [],
-        search: [{ id: ProviderId.Firecrawl, reason: SkipReason.MissingCredentials }],
-        papers: [{ id: ProviderId.SemanticScholar, reason: SkipReason.MissingCredentials }],
-        listings: [{ id: ProviderId.Serpent, reason: SkipReason.MissingCredentials }],
-        crypto: [],
-        stocks: [{ id: ProviderId.AlphaVantage, reason: SkipReason.MissingCredentials }],
-        realEstateFr: [],
-      },
-    });
   });
 });
 

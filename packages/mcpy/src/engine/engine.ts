@@ -2,9 +2,10 @@ import { AttemptOutcome, CacheStatus, ErrorCode, LogLevel, SearchMode, type User
 import { McpyError } from "../errors.js";
 import type { HttpClient } from "../http/client.js";
 import { resolveUserAgent, type UserAgentConfig } from "../http/user-agents.js";
-import type { FetchedPage, FoundPage, PageProvider, PageRequest, ProviderCall, SearchProvider, SearchRequest } from "../providers/types.js";
+import type { FetchedPage, PageProvider, PageRequest, ProviderCall, SearchProvider, SearchRequest } from "../providers/types.js";
 import type { PaperProvider, PaperRequest } from "../providers/paper-types.js";
 import type { CryptoProvider } from "../providers/crypto-types.js";
+import type { DecisionProvider } from "../providers/decision-types.js";
 import type { StockProvider } from "../providers/stock-types.js";
 import type { RealEstateFrProvider } from "../providers/realestate-fr-types.js";
 import type { ListingPage, ListingProvider, ListingRequest } from "../providers/listing-types.js";
@@ -19,8 +20,9 @@ import type { CacheSpace } from "../cache/spaces.js";
 import { ListingsSpace, PageSpace, PapersSpace, SearchSpace } from "./spaces.js";
 import { runChain, type ChainProvider, type ChainResult, type Judgement } from "./chain.js";
 import { EMPTY_SEARCH_TTL_SECONDS, emptyMovesOn, searchCost } from "./judgements.js";
-import { dedupe, mergeRanked, type MergedPage } from "./merge.js";
+import type { MergedPage } from "./merge.js";
 import { capableProviders } from "./search-routing.js";
+import { runSearchMode } from "./search-modes.js";
 import { capablePaperProviders, mergePapers, type MergedPaper } from "./papers.js";
 import { fanOut } from "./fanout.js";
 import { capablePageProviders, noCapableProvider, pageCacheId, routeSite } from "./page-request.js";
@@ -48,6 +50,8 @@ export interface EngineDeps {
   stockProviders?: StockProvider[];
   /** French real estate sources (services/realestate/fr). */
   realEstateFrProviders?: RealEstateFrProvider[];
+  /** Decision models (services/decide.ts). */
+  decisionProviders?: DecisionProvider[];
   cache: LayeredCache;
   http: HttpClient;
   breaker: CircuitBreaker;
@@ -88,24 +92,26 @@ export class Engine {
   private readonly paidFailures: PaidFailures;
   /** The one reader and writer of the cache; every entry the engine and services keep goes through it. */
   readonly cache: SharedCache;
+  /** Each domain's own sources, for the services that ask them in their own way. */
+  readonly cryptoProviders: CryptoProvider[];
+  readonly stockProviders: StockProvider[];
+  readonly realEstateFrProviders: RealEstateFrProvider[];
+  readonly decisionProviders: DecisionProvider[];
 
   constructor(private readonly deps: EngineDeps) {
     this.cache = new SharedCache(deps.cache);
+    this.cryptoProviders = deps.cryptoProviders ?? [];
+    this.stockProviders = deps.stockProviders ?? [];
+    this.realEstateFrProviders = deps.realEstateFrProviders ?? [];
+    this.decisionProviders = deps.decisionProviders ?? [];
     this.routes = new SiteRoutes(this.cache, deps.limits.siteRouteTtlSeconds);
     this.pins = new PagePins(this.cache, deps.limits.pageTtlSeconds);
     this.paidFailures = new PaidFailures(this.cache, deps.limits.paidFailureTtlSeconds);
   }
 
-  get cryptoProviders(): CryptoProvider[] {
-    return this.deps.cryptoProviders ?? [];
-  }
-
-  get stockProviders(): StockProvider[] {
-    return this.deps.stockProviders ?? [];
-  }
-
-  get realEstateFrProviders(): RealEstateFrProvider[] {
-    return this.deps.realEstateFrProviders ?? [];
+  /** The HTTP client, for operations that fetch something no provider serves (listing photos). */
+  get http(): HttpClient {
+    return this.deps.http;
   }
 
   /** Tunables an operation kept in its own module needs (grace period, cache lifetimes). */
@@ -167,7 +173,7 @@ export class Engine {
     const id = await hashedId(identity);
     const ttl = (hits: MergedPage[]) => (hits.length ? this.deps.limits.searchTtlSeconds : EMPTY_SEARCH_TTL_SECONDS);
     return this.cached(SearchSpace, id, ttl, maxAgeSeconds, scope, (deadlineAt) =>
-      mode === SearchMode.Thorough ? this.searchAll(providers, req, deadlineAt, scope) : this.searchFirst(providers, req, deadlineAt, scope),
+      runSearchMode(mode, providers, req, (chosen) => this.searchChain(chosen, req, deadlineAt, scope), this.deps.limits.thoroughGraceMs),
     );
   }
 
@@ -180,16 +186,6 @@ export class Engine {
       cost: searchCost(req),
       ...this.chainCommon(deadlineAt, scope),
     });
-  }
-
-  private async searchFirst(providers: SearchProvider[], req: SearchRequest, deadlineAt: number, scope: CallScope): Promise<ChainResult<MergedPage[]>> {
-    const result = await this.searchChain(providers, req, deadlineAt, scope);
-    return { ...result, value: dedupe(result.value, req.limit) };
-  }
-
-  private async searchAll(providers: SearchProvider[], req: SearchRequest, deadlineAt: number, scope: CallScope): Promise<ChainResult<MergedPage[]>> {
-    const merge = (lists: FoundPage[][]) => mergeRanked(lists, req.limit);
-    return fanOut(providers, (p) => this.searchChain([p], req, deadlineAt, scope), merge, this.deps.limits.thoroughGraceMs, searchCost(req));
   }
 
   /** Paper search: same modes as web search, merged by DOI, arXiv id or title. */
@@ -231,8 +227,8 @@ export class Engine {
   }
 
   /** One fallback chain over `providers`, with the engine's timeouts, breaker, telemetry and spending limit. */
-  chain<P extends ChainProvider, T>(providers: P[], attempt: (p: P, call: ProviderCall) => Promise<T>, judge: (value: T) => Judgement, deadlineAt: number, scope: CallScope, describe?: (value: T) => Record<string, number>): Promise<ChainResult<T>> {
-    return runChain({ providers, attempt: (p, signal, timeoutMs, parent) => attempt(p, this.call(signal, timeoutMs, deadlineAt, scope, parent)), judge, describe, ...this.chainCommon(deadlineAt, scope) });
+  chain<P extends ChainProvider, T>(providers: P[], attempt: (p: P, call: ProviderCall) => Promise<T>, judge: (value: T) => Judgement, deadlineAt: number, scope: CallScope, describe?: (value: T) => Record<string, number>, own: { attemptTimeoutMs?: number; cost?: (p: P) => number } = {}): Promise<ChainResult<T>> {
+    return runChain({ providers, attempt: (p, signal, timeoutMs, parent) => attempt(p, this.call(signal, timeoutMs, deadlineAt, scope, parent)), judge, describe, ...this.chainCommon(deadlineAt, scope), ...own });
   }
 
   private chainCommon(deadlineAt: number, scope: CallScope) {

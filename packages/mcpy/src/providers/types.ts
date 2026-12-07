@@ -39,6 +39,8 @@ export const ProviderId = {
   CarteLoyers: "carte_loyers",
   RentCapsFr: "rent_caps_fr",
   Bienici: "bienici",
+  Clef: "clef",
+  ClefFlash: "clef_flash",
 } as const;
 export const ProviderIdSchema = z.enum([
   ProviderId.Direct,
@@ -71,6 +73,8 @@ export const ProviderIdSchema = z.enum([
   ProviderId.CarteLoyers,
   ProviderId.RentCapsFr,
   ProviderId.Bienici,
+  ProviderId.Clef,
+  ProviderId.ClefFlash,
 ]);
 export type ProviderId = z.infer<typeof ProviderIdSchema>;
 

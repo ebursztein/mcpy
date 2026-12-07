@@ -1,6 +1,7 @@
 // mcpy server. Generic config: anyone can deploy it as is. The "lytl"
 // environment at the bottom is the maintainers' own deployment
-// (tools.ly.tl) and doubles as an example of a custom-domain setup.
+// (omnitoolkit.app, and tools.ly.tl while its clients move over) and
+// doubles as an example of a custom-domain setup.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "mcpy",
@@ -34,6 +35,11 @@
     { "tag": "v1-budget", "new_sqlite_classes": ["ClientBudget"] },
     { "tag": "v2-usage", "new_sqlite_classes": ["UsageLog"] }
   ],
+  // The website (apps/web). Its pages go through the Worker (site/pages.ts); its files are served as they are.
+  "assets": { "directory": "../web/dist", "binding": "ASSETS", "run_worker_first": ["/", "/index.html"] },
+  // Signed-in people (src/accounts). Wrangler provisions the database on first deploy when no id is set;
+  // its tables come from `npm run db:migrate` (docs/SELF-SERVICE.md).
+  "d1_databases": [{ "binding": "ACCOUNTS", "database_name": "mcpy-accounts", "migrations_dir": "migrations" }],
   // Runs fetch scripts (Workers cannot eval a string). Workers Paid plan.
   "worker_loaders": [{ "binding": "LOADER" }],
   // Browser Rendering for JavaScript pages (the cloudflare_browser provider), no API token.
@@ -56,8 +62,13 @@
     // npm run deploy -- --env lytl
     "lytl": {
       "name": "mcpy-lytl",
-      "routes": [{ "pattern": "tools.ly.tl", "custom_domain": true }],
-      // Served on tools.ly.tl only: no *.workers.dev or preview address beside it.
+      // omnitoolkit.app is the address people are given; tools.ly.tl stays until
+      // cardy, deepmine and the owner's own clients use the new one.
+      "routes": [
+        { "pattern": "omnitoolkit.app", "custom_domain": true },
+        { "pattern": "tools.ly.tl", "custom_domain": true }
+      ],
+      // Served on these domains only: no *.workers.dev or preview address beside them.
       "workers_dev": false,
       "preview_urls": false,
       "kv_namespaces": [{ "binding": "CACHE" }],
@@ -72,10 +83,19 @@
           { "name": "USAGE", "class_name": "UsageLog" }
         ]
       },
+      "d1_databases": [{ "binding": "ACCOUNTS", "database_name": "mcpy-lytl-accounts", "database_id": "7dd11da9-d1a7-4626-8656-699187f7b564", "migrations_dir": "migrations" }],
+      // Tells people they are approved (Cloudflare Email Sending, enabled for omnitoolkit.app on 2026-12-01).
+      "send_email": [{ "name": "EMAIL" }],
       "worker_loaders": [{ "binding": "LOADER" }],
       "browser": { "binding": "BROWSER" },
+      // Decision models (match scores in shopping_search). Here only: an AI binding
+      // connects to Cloudflare even in local dev and tests; without it nothing is scored.
+      "ai": { "binding": "AI" },
       "vars": {
-        "ALLOWED_HOSTNAMES": "tools.ly.tl",
+        "ALLOWED_HOSTNAMES": "omnitoolkit.app,tools.ly.tl",
+        // Where people sign in (docs/SELF-SERVICE.md). Off until the AUTH_SECRET secret is set too.
+        "SITE_URL": "https://omnitoolkit.app",
+        "EMAIL_FROM": "hello@omnitoolkit.app",
         "PAGE_PROVIDERS": "direct,cloudflare_browser,firecrawl,brightdata",
         "SEARCH_PROVIDERS": "serpent,firecrawl,brightdata",
         "PAPER_PROVIDERS": "openalex,arxiv,pubmed,semantic_scholar",

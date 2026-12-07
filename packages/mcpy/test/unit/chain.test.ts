@@ -170,6 +170,14 @@ describe("runChain", () => {
     expect(next.calls).toBe(0);
   });
 
+  // Found 2026-11-30: a timer firing 1 ms early left 1 ms, and the next source was tried (and paid) with it.
+  it("does not start, or pay for, an attempt there is no time for", async () => {
+    const next = provider("next", Value.Good);
+    const err = await chainError(setup([next], { deadlineAt: Date.now() + 1 }).run());
+    expect(err.code).toBe(ErrorCode.Timeout);
+    expect(next.calls).toBe(0);
+  });
+
   it("aborts a hanging provider at the attempt timeout and continues", async () => {
     const stuck = provider("stuck", hangs);
     const next = provider("next", Value.Good);

@@ -22,6 +22,8 @@ const cacheName = enumOf({
   CryptoMarket: "crypto:market",
   /** A crypto_coin answer. */
   CryptoCoin: "crypto:coin",
+  /** A listing photo shopping_item attached. */
+  Photo: "photo",
   /** A whole-table crypto source's table, shared by every call. */
   CryptoTable: "crypto:table",
   /** One symbol's stock_quote. */
@@ -49,6 +51,8 @@ const cacheName = enumOf({
   FrCapRows: "realestate:fr:cap-rows",
   FrAds: "realestate:fr:ads",
   FrAd: "realestate:fr:ad",
+  /** A decision model's answers to questions about a state. */
+  Decision: "decision",
   /** The page provider that last served a site. */
   SiteRoute: "route",
   /** A site whose paid page sources all just failed. */
@@ -68,6 +72,7 @@ export const CACHE_VERSIONS: Readonly<Record<CacheName, number>> = {
   [CacheName.CryptoMarket]: 3,
   [CacheName.CryptoCoin]: 3,
   [CacheName.CryptoTable]: 1,
+  [CacheName.Photo]: 1,
   [CacheName.StockQuote]: 1,
   [CacheName.StockHistory]: 1,
   [CacheName.StockFundamentals]: 1,
@@ -88,6 +93,7 @@ export const CACHE_VERSIONS: Readonly<Record<CacheName, number>> = {
   [CacheName.FrCapRows]: 1,
   [CacheName.FrAds]: 1,
   [CacheName.FrAd]: 1,
+  [CacheName.Decision]: 1,
   [CacheName.SiteRoute]: 1,
   [CacheName.PaidFailure]: 1,
 };

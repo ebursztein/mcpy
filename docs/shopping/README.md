@@ -3,7 +3,7 @@
 `shopping_search` covers 75 store keys behind one listing format. Each group
 file next to this one records the path chosen per store and its live checks:
 [asia](stores-asia.md), [cards](stores-cards.md), [ebay-americas](stores-ebay-americas.md),
-[europe-a](stores-europe-a.md), [europe-b](stores-europe-b.md), [europe-c](stores-europe-c.md).
+[europe-a](stores-europe-a.md), [europe-b](stores-europe-b.md), [europe-c](stores-europe-c.md), [fashion](stores-fashion.md).
 
 Final live sweep (59 ok, 6 empty, 9 failed of 74), then rechecks: one named search per store through the real SDK path
 (direct fetch from a laptop, Firecrawl and Bright Data fallbacks), after the

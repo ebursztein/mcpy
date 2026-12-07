@@ -1,27 +1,29 @@
-/**
- * Two-way breakdowns of the call log for the dashboard's stacked charts:
- * calls and cost per (client, tool) and per (day, tool), every client.
- */
+/** Two-way breakdowns of the call log, for stacked charts: calls and cost per (client, day or hour) and tool. */
 
-import type { SqlLike } from "./log.js";
+import { z } from "zod";
+import { ALL_CLIENTS, scope, type SqlLike } from "./log.js";
 
-export interface Cell {
-  /** The bar: a client name or a UTC day. */
-  bar: string;
+export const CellSchema = z.object({
+  /** The bar: a client name, a UTC day or a UTC hour. */
+  bar: z.string(),
   /** The stack segment: a tool. */
-  part: string;
-  calls: number;
-  cost_usd: number;
-}
+  part: z.string(),
+  calls: z.number().int().min(0),
+  cost_usd: z.number().min(0),
+});
+export type Cell = z.infer<typeof CellSchema>;
 
-const DAY = "strftime('%Y-%m-%d', time / 1000, 'unixepoch')";
+/** The SQL that buckets a row's time. */
+export const DAY = "strftime('%Y-%m-%d', time / 1000, 'unixepoch')";
+export const HOUR = "strftime('%Y-%m-%dT%H:00:00Z', time / 1000, 'unixepoch')";
 
-function cells(sql: SqlLike, bar: string, since: number): Cell[] {
+export function cells(sql: SqlLike, bar: string, since: number, client = ALL_CLIENTS): Cell[] {
+  const s = scope(client, since);
   return sql
     .exec(
       `SELECT ${bar} AS bar, tool AS part, COUNT(DISTINCT call_id) AS calls, ROUND(COALESCE(SUM(cost_usd), 0), 6) AS cost_usd
-       FROM calls WHERE time >= ? GROUP BY bar, part ORDER BY bar, part`,
-      since,
+       FROM calls WHERE ${s.where} GROUP BY bar, part ORDER BY bar, part`,
+      ...s.bindings,
     )
     .toArray()
     .map((r) => ({ bar: String(r["bar"]), part: String(r["part"]), calls: Number(r["calls"] ?? 0), cost_usd: Number(r["cost_usd"] ?? 0) }));

@@ -1,5 +1,5 @@
 import { Client } from "@modelcontextprotocol/client";
-import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
+import { InMemoryTransport, McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import {
   ErrorBodySchema,
@@ -28,6 +28,9 @@ function capture(api: McpyApi): Map<string, Registered> {
   return tools;
 }
 
+/** The JSON Schema a tool advertises (or a zod schema converts to). */
+const jsonOf = (schema: unknown, io: "input" | "output" = "input") => (schema as StandardSchemaWithJSON)["~standard"].jsonSchema[io]({ target: "draft-2020-12" });
+
 const LINES = Array.from({ length: 30 }, (_, i) => (i === 12 ? "the circuit breaker opens after five failures" : `filler line ${i} with enough words to count`)).join("\n");
 
 function sdk() {
@@ -42,7 +45,10 @@ const failing: McpyApi = {
   search: () => Promise.reject(new McpyError(ErrorCode.RateLimited, "slow down")),
   papers: () => Promise.reject(new McpyError(ErrorCode.NoProviders, "no paper indexes are configured")),
   shopping: () => Promise.reject(new McpyError(ErrorCode.InvalidInput, "invalid input")),
+  shoppingCards: () => Promise.reject(new McpyError(ErrorCode.InvalidInput, "invalid input")),
   shoppingItem: () => Promise.reject(new McpyError(ErrorCode.UpstreamFailed, "could not read the listing")),
+  shoppingFashion: () => Promise.reject(new McpyError(ErrorCode.InvalidInput, "invalid input")),
+  shoppingSimilar: () => Promise.reject(new McpyError(ErrorCode.UpstreamFailed, "could not read the listing")),
   cryptoMarket: () => Promise.reject(new McpyError(ErrorCode.NoProviders, "no crypto source is configured for market data")),
   cryptoCoin: () => Promise.reject(new McpyError(ErrorCode.InvalidInput, "invalid input")),
   stockQuote: () => Promise.reject(new McpyError(ErrorCode.NoProviders, "no stock source is configured for quotes")),
@@ -57,7 +63,23 @@ describe("registerMcpyTools registration", () => {
 
   it("registers exactly the fetch, grep, search, paper, shopping, crypto, stock and real estate tools", () => {
     expect([...tools.keys()].sort()).toEqual(
-      [ToolName.Fetch, ToolName.Grep, ToolName.Search, ToolName.Papers, ToolName.Shopping, ToolName.ShoppingItem, ToolName.CryptoMarket, ToolName.CryptoCoin, ToolName.StockQuote, ToolName.StockHistory, ToolName.StockFundamentals, ToolName.RealEstateFrProperty].sort(),
+      [
+        ToolName.Fetch,
+        ToolName.Grep,
+        ToolName.Search,
+        ToolName.Papers,
+        ToolName.Shopping,
+        ToolName.ShoppingCards,
+        ToolName.ShoppingFashion,
+        ToolName.ShoppingSimilar,
+        ToolName.ShoppingItem,
+        ToolName.CryptoMarket,
+        ToolName.CryptoCoin,
+        ToolName.StockQuote,
+        ToolName.StockHistory,
+        ToolName.StockFundamentals,
+        ToolName.RealEstateFrProperty,
+      ].sort(),
     );
   });
 
@@ -67,7 +89,8 @@ describe("registerMcpyTools registration", () => {
     [ToolName.Search, SearchInputSchema, SearchResultSchema],
   ])("%s has its input and output schemas and read-only annotations", (name, input, output) => {
     const { config } = tools.get(name)!;
-    expect(config.inputSchema).toBe(input);
+    expect(jsonOf(config.inputSchema)).toEqual(jsonOf(input));
+    expect(jsonOf(config.inputSchema)).toMatchObject({ additionalProperties: false });
     expect(config.outputSchema).toBe(output);
     expect(config.annotations).toEqual({ readOnlyHint: true, openWorldHint: true });
     expect(config.title.length).toBeGreaterThan(0);
@@ -76,7 +99,7 @@ describe("registerMcpyTools registration", () => {
 
   it("never mentions a provider in titles, descriptions or schemas", () => {
     for (const { config } of tools.values()) {
-      const schemas = [config.inputSchema, config.outputSchema].map((s) => (s as typeof FetchInputSchema).toJSONSchema());
+      const schemas = [jsonOf(config.inputSchema), jsonOf(config.outputSchema, "output")];
       expect(mentionsProvider([config.title, config.description, schemas])).toBe(false);
     }
   });
@@ -168,11 +191,11 @@ describe("real McpServer over an in-memory transport", () => {
     return { client, close: () => Promise.all([client.close(), server.close()]) };
   }
 
-  it("lists the twelve tools with JSON schemas and annotations", async () => {
+  it("lists every tool with JSON schemas and annotations", async () => {
     const { client, close } = await connect(sdk());
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name).sort()).toEqual([ToolName.Fetch, ToolName.Grep, ToolName.Search, ToolName.Papers, ToolName.Shopping, ToolName.ShoppingItem, ToolName.CryptoMarket, ToolName.CryptoCoin, ToolName.StockQuote, ToolName.StockHistory, ToolName.StockFundamentals, ToolName.RealEstateFrProperty].sort());
+      expect(tools.map((t) => t.name).sort()).toEqual(Object.values(ToolName).sort());
       const fetchTool = tools.find((t) => t.name === ToolName.Fetch)!;
       expect(fetchTool.inputSchema.type).toBe("object");
       expect(fetchTool.inputSchema.required).toEqual(["url"]);

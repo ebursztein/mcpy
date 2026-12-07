@@ -19,7 +19,7 @@ const instances = new WeakMap<object, { mcpy: Mcpy; providers: ProviderSetup }>(
 export function sdkFor(env: Env, config: ServerEnv, telemetry: Telemetry): { mcpy: Mcpy; providers: ProviderSetup } {
   let entry = instances.get(env);
   if (!entry) {
-    const providers = buildProviders(config, { browser: env.BROWSER });
+    const providers = buildProviders(config, { browser: env.BROWSER, ai: env.AI });
     const mcpy = createMcpy({
       pages: providers.pages,
       search: providers.search,
@@ -28,6 +28,7 @@ export function sdkFor(env: Env, config: ServerEnv, telemetry: Telemetry): { mcp
       crypto: providers.crypto,
       stocks: providers.stocks,
       realEstateFr: providers.realEstateFr,
+      decisions: providers.decisions,
       cache: new LayeredCache({ kv: env.CACHE, memory: MEMORY }),
       scripts: env.LOADER ? workerLoaderScripts(env.LOADER) : undefined,
       limits: {

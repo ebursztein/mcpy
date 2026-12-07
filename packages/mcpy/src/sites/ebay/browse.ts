@@ -22,7 +22,7 @@
  * and each aspect's most common values) come back on the report.
  */
 
-import type { Country, Currency } from "../../services/common.js";
+import { RequestPart, type Country, type Currency } from "../../services/common.js";
 import { Condition, ListingFormat, type Facets } from "../../services/shopping/schema.js";
 import { ListingMarket } from "../../providers/listing-types.js";
 import { bodyJson, pick } from "../readers/json.js";
@@ -31,6 +31,7 @@ import { str } from "../readers/values.js";
 import { SiteKind, type RawListing, type ReadOutcome, type ShoppingSite, type SiteQuery, type SiteRequest } from "../types.js";
 import { browseParams } from "./browse-query.js";
 import { ebayItemId } from "./card.js";
+import { ebayItem } from "./item.js";
 import { ebayListingApi } from "./listing-api.js";
 
 const HEADERS = { referer: "https://picclick.com/", cookie: "lasturl=x; slider=1" };
@@ -150,7 +151,21 @@ function facetsOf(refinement: unknown): Facets | undefined {
   return categories.length || attributes.length ? { categories, attributes } : undefined;
 }
 
-function read(content: string, host: string): ReadOutcome {
+/**
+ * Whether eBay applied every requested attribute. It drops a value it does not
+ * know without saying so; for one it accepts, the aspect's counts hold only the
+ * requested values. Without counts it cannot be told, so it is not claimed.
+ */
+function attributesApplied(attributes: NonNullable<SiteQuery["attributes"]>, refinement: unknown): boolean {
+  const list = (v: unknown) => (Array.isArray(v) ? (v as Json[]) : []);
+  const aspects = list((refinement as Json | undefined)?.["aspectDistributions"]);
+  return Object.entries(attributes).every(([name, wanted]) => {
+    const values = list(aspects.find((a) => a["localizedAspectName"] === name)?.["aspectValueDistributions"]).map((v) => v["localizedAspectValue"]);
+    return values.length > 0 && values.every((v) => (wanted as readonly unknown[]).includes(v));
+  });
+}
+
+function read(content: string, host: string, sq: SiteQuery): ReadOutcome {
   // Without the Referer or cookies the proxy answers 200 with nothing at all.
   if (!content.trim()) return { kind: "failed", failure: "blocked", detail: "the search answered an empty body" };
   if (looksBlocked(content)) return { kind: "failed", failure: "blocked", detail: "challenge page" };
@@ -162,7 +177,8 @@ function read(content: string, host: string): ReadOutcome {
   if (items.length === 0) return { kind: "empty" };
   const rows = items.map((i) => row(i, host)).filter((r): r is RawListing => r !== undefined);
   const facets = facetsOf(body["refinement"]);
-  return { kind: "results", rows, total: body["total"], hasMore: typeof body["next"] === "string", ...(facets ? { facets } : {}) };
+  const unapplied = sq.attributes && !attributesApplied(sq.attributes, body["refinement"]) ? [RequestPart.Attributes] : [];
+  return { kind: "results", rows, total: body["total"], hasMore: typeof body["next"] === "string", ...(facets ? { facets } : {}), ...(unapplied.length ? { unapplied } : {}) };
 }
 
 function request(sq: SiteQuery, scope: BrowseScope): SiteRequest {
@@ -172,7 +188,7 @@ function request(sq: SiteQuery, scope: BrowseScope): SiteRequest {
 
 /** The Browse search for one store. */
 export function browseFeed(scope: BrowseScope): BrowseFeed {
-  return { search: (sq) => request(sq, scope), read: (page) => read(page.content, scope.host) };
+  return { search: (sq) => request(sq, scope), read: (page, sq) => read(page.content, scope.host, sq) };
 }
 
 /**
@@ -195,5 +211,6 @@ export const ebayWorldwide: ShoppingSite = (() => {
     search: feed.search,
     read: feed.read,
     api: ebayListingApi(ListingMarket.EbayUs, "www.ebay.com", ENGLISH_FREE),
+    item: ebayItem,
   };
 })();

@@ -40,6 +40,21 @@ export { htmlToMarkdown, htmlTitle, splitFrontmatter } from "../content/extract.
 // Marketplace listing APIs.
 export { ListingMarket, ListingMarketSchema, ListingSort, ListingSortSchema, type FoundListing, type ListingPage, type ListingProvider, type ListingRequest } from "./listing-types.js";
 
+// Decision models.
+export { workersAiDecisions, WorkersAiModel, type WorkersAiDecisionOptions } from "./workers-ai/index.js";
+export {
+  DecisionRequestSchema,
+  DecisionsSchema,
+  MAX_QUESTIONS,
+  QuestionType,
+  QuestionTypeSchema,
+  type DecisionAnswer,
+  type DecisionProvider,
+  type DecisionQuestion,
+  type DecisionRequest,
+  type Decisions,
+} from "./decision-types.js";
+
 // Crypto market and network sources.
 export { coinGecko, COINGECKO_CAPABILITIES, type CoinGeckoOptions } from "./coingecko/index.js";
 export { kaspa, KASPA_CAPABILITIES } from "./kaspa/index.js";

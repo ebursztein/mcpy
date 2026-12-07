@@ -1,8 +1,8 @@
 # mcpy shopping tools: what cardy can use (2026-11-23)
 
 You reach mcpy at `https://tools.ly.tl/mcp` (MCP) or `https://tools.ly.tl/v1/*` (REST) with your
-cardy key. Six tools: `web_fetch`, `web_grep`, `web_search`, `paper_search`, and two new ones,
-`shopping_search` and `shopping_item`. Your paid spend is capped at **$0.40 a day** across every
+cardy key. Seven tools: `web_fetch`, `web_grep`, `web_search`, `paper_search`, and the shopping ones,
+`shopping_cards` (yours), `shopping_search` (general goods) and `shopping_item`. Your paid spend is capped at **$0.40 a day** across every
 tool and both entry points: `web_fetch`, `/v1/fetch`, `web_search` and the shopping tools all count
 against the same cap. Free sources keep working after the cap; paid ones stop until midnight UTC (a
 site then reports `over_budget`).
@@ -24,7 +24,16 @@ filter with `tool`, `domain`, `store`, `search_type`, `query`, `paid_only`, `err
 `cache_hits_only`. A fetch is free only when the site answers a plain request: sites that block
 it or need JavaScript (TCGplayer product pages, Cardmarket) cost money.
 
-## shopping_search: one call, many stores, one listing format
+## shopping_cards: one call, many stores, one listing format
+
+**Changed 2026-11-26:** card searches moved from `shopping_search` to `shopping_cards`
+(`POST /v1/shopping/cards`). `shopping_search` now refuses `game`, `card_condition` and `language`
+(`invalid_input`), and `max_products` is gone everywhere: card marketplaces open 3 product pages
+per store per call, and `next_cursor` opens the next ones. `condition` (general goods) is only on
+`shopping_search`. Any parameter a tool does not take is now refused (`invalid_input`, message
+`unsupported parameter`, a detail naming each one) instead of ignored, so a typo shows up at once;
+`usage_log` keeps that detail (`error_detail`) on the failed call's row. Everything else, input and
+output, is unchanged.
 
 Every result is **one listing on one store**: a seller's asking price (or current bid) for one item.
 Nothing is merged across stores and nothing is guessed: a field the page does not state is absent.
@@ -39,7 +48,6 @@ Input:
 | `query` | Write it as a seller on that site would, **in the site's language**: `リザードン` on Japanese sites, `Glurak` on German ones, `리자몽` on Korean ones. Use one call per language. |
 | `sort` | `newest` (default), `relevance`, `price_low`, `price_high`, `ending_soon`. Use `relevance` to find a specific card; `newest` returns loosely related items first on eBay. |
 | `min_price` / `max_price` | In **each site's own currency**. Mixing USD and JPY sites in one call with one bound is usually wrong: split the call. |
-| `condition` | `new`, `open_box`, `refurbished`, `used`, `for_parts` (general goods). |
 | `game` | `pokemon`, `mtg`, `yugioh`, `one_piece`, `lorcana`. Card sites that do not sell it report `unsupported`. |
 | `card_condition` | This grade or better on Cardmarket's scale: `mint` > `near_mint` > `excellent` > `good` > `light_played` > `played` > `poor`. |
 | `language` | Cards printed in these languages (ISO codes: `en`, `ja`, `de`...). |
@@ -51,7 +59,6 @@ Input:
 | `facets` | `true`: each store that states them reports its categories and item specifics with counts, to pick `category` and `attributes`. Costs nothing extra on eBay but makes the reply larger: ask once, then search with the filters. |
 | `title_match` | `auto` (default), `all_words`, `phrase`, `any`. Rows whose title lacks the query are dropped. `auto` is `all_words` on the stores that match loosely (Rakuma, PayPay Flea, Leboncoin, Milanuncios, Wallapop) and `any` elsewhere. Use `phrase` for names like "black lotus"; avoid `all_words` on card marketplaces, whose rows carry the product's name, not your words. |
 | `max_results` | Listings in total for the call, up to 60 (spread across stores). |
-| `max_products` | Card marketplaces: product pages to open, 1-10 (default 3). **Each one is a fetch and costs money**; keep it at 1-3. |
 | `cursor` | `next_cursor` from the previous call, with **exactly the same other inputs**, for the next listings. |
 | `max_age` | Seconds of cache you accept (default 900). 0 forces a fresh fetch (and costs more). |
 
@@ -74,7 +81,7 @@ Prices are never converted. Compare across currencies yourself, and say so when 
 
 ## shopping_item: one listing in full
 
-`{ "url": <a listing url from shopping_search> }` returns the same fields plus `description`,
+`{ "url": <a listing url from shopping_cards> }` returns the same fields plus `description`,
 all `images` and a longer `details` map. It reads the listing page's JSON-LD. It refuses card
 marketplace URLs (their "listing" URL is a product page shared by every seller), and Mercari,
 Wallapop and Bunjang have no item reader yet.
@@ -113,9 +120,9 @@ Not working, do not use (each reports `failed`): `mercadolivre_br`, `mercadolibr
 `mercadolibre_mx`, `mercadolibre_cl`, `mercadolibre_co` (blocked), `coolstuffinc` (empty pages),
 `sahibinden` (login wall), `locanto_it` (the site's TLS is broken).
 
-## Sold prices (not in shopping_search)
+## Sold prices (not in shopping_cards)
 
-shopping_search returns active listings only. For **Japanese sold prices**, fetch Yahoo Auctions'
+shopping_cards returns active listings only. For **Japanese sold prices**, fetch Yahoo Auctions'
 closed search with `web_fetch` (free, no render): 
 `https://auctions.yahoo.co.jp/closedsearch/closedsearch?p=<query>&n=50` with `user_agent: "chrome"`,
 and a `script` that reads the page's `__NEXT_DATA__` sale records (final price in JPY, bids, end
@@ -128,7 +135,8 @@ prices are not available from any source mcpy has.
 - Pick the stores for the card and market: Japanese cards → `yahoo_auctions`, `mercari_jp`,
   `cardrush`, `yuyutei`, `dorasuta` with a Japanese query; European → `cardmarket`, `ebay`, `kleinanzeigen`, `vinted_fr`; US → `tcgplayer`, `ebay`.
 - One currency (and one language) per call. Use `game` on card sites.
-- Keep `max_products` low and `max_age` at its default: cached reads are free, and your cap is small.
+- Keep `max_age` at its default: cached reads are free, and your cap is small. Each card-marketplace
+  product page is a paid fetch: page with `next_cursor` only when the first offers are not enough.
 - Page with `next_cursor` instead of raising `max_results`. A store that failed on its first page
   is not in the cursor: search it again without a cursor to retry.
 - Read `marketplaces[]` before concluding "no listings": `failed` means the store was not read.

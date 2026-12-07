@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import { strictInput } from "./api/input.js";
 import { enumOf } from "./enums.js";
 import { ResultMetaSchema } from "./schemas.js";
 
@@ -113,7 +114,7 @@ const maxAge = (seconds: number) =>
 
 // ---- stock_quote ----
 
-export const StockQuoteInputSchema = z.object({
+export const StockQuoteInputSchema = strictInput({
   symbols: z.array(ticker).min(1).max(MAX_QUOTE_SYMBOLS).refine(eachOnce, "each symbol once").describe("Tickers, e.g. [\"AAPL\", \"BRK-B\", \"^GSPC\"]"),
   max_age: maxAge(DEFAULT_STOCK_MAX_AGE_SECONDS.quote),
 });
@@ -151,8 +152,7 @@ const DAY_MS = 86_400_000;
 const today = () => new Date().toISOString().slice(0, 10);
 const daysBefore = (day: string, n: number) => new Date(Date.parse(day) - n * DAY_MS).toISOString().slice(0, 10);
 
-export const StockHistoryInputSchema = z
-  .object({
+export const StockHistoryInputSchema = strictInput({
     symbol: ticker.describe("One ticker, e.g. AAPL"),
     from: isoDay.optional().describe(`First day, YYYY-MM-DD (default ${DEFAULT_HISTORY_DAYS} days before to)`),
     to: isoDay.optional().describe("Last day, YYYY-MM-DD (default today)"),
@@ -204,7 +204,7 @@ export const StockHistoryResultSchema = z.object({
 
 // ---- stock_fundamentals ----
 
-export const StockFundamentalsInputSchema = z.object({
+export const StockFundamentalsInputSchema = strictInput({
   symbol: ticker.describe("A US-listed company's ticker, e.g. AAPL"),
   years: z.number().int().min(1).max(MAX_FUNDAMENTAL_YEARS).default(5).describe("Fiscal years to return, newest first"),
   max_age: maxAge(DEFAULT_STOCK_MAX_AGE_SECONDS.fundamentals),

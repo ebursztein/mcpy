@@ -19,6 +19,7 @@ import { CacheStatus, ErrorCode } from "../enums.js";
 import { McpyError, toMcpyError } from "../errors.js";
 import type { Admit } from "../engine/engine.js";
 import { isSafeMethod } from "../http/methods.js";
+import { invalidInput } from "./input.js";
 import { FetchBatchInputSchema, type FetchBatchEntry, type FetchBatchRequest, type FetchBatchResult } from "../schemas-batch.js";
 import type { ErrorBody, FetchInput, FetchResult } from "../schemas.js";
 
@@ -42,14 +43,6 @@ type Answer = { result: FetchResult } | ErrorBody;
 interface Job {
   request: FetchInput;
   positions: number[];
-}
-
-function invalid(issues: { path: PropertyKey[]; message: string }[]): McpyError {
-  return new McpyError(
-    ErrorCode.InvalidInput,
-    "invalid input",
-    issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`),
-  );
 }
 
 /** Identical reads share one job; a write is always its own. */
@@ -128,7 +121,7 @@ class SitePacer {
 export async function runFetchBatch(fetch: Fetch, raw: unknown, options: FetchBatchOptions = {}): Promise<FetchBatchResult> {
   const startedAt = Date.now();
   const parsed = FetchBatchInputSchema.safeParse(raw);
-  if (!parsed.success) throw invalid(parsed.error.issues);
+  if (!parsed.success) throw invalidInput(parsed.error);
   const requests = parsed.data.requests;
   const jobs = jobsOf(requests);
   const answers = new Array<Answer>(requests.length);

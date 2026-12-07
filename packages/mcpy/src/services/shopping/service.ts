@@ -15,6 +15,8 @@ import type { ProductLink, RawListing, ShoppingSite, SiteQuery } from "../../sit
 import { RequestPart, SiteStatus } from "../common.js";
 import { fetchAndRead, searchSource } from "./fetch-site.js";
 import { applyFilters } from "./filters.js";
+import { matchListings } from "./match.js";
+import { pool } from "../pool.js";
 import { mergeSites } from "./merge.js";
 import { titleMatcher, titleMatchFor } from "./title-match.js";
 import type { Marketplace } from "./marketplace.js";
@@ -24,6 +26,8 @@ import { ShoppingSearchResultSchema, type Listing, type MarketplaceReport, type 
 /** Sites fetched at once, and product pages opened in one call across all sites: bounds cost and Worker subrequests. */
 const SITE_CONCURRENCY = 4;
 const MAX_PRODUCT_PAGES_PER_CALL = 20;
+/** Product pages one site opens per call; the cursor walks the rest. Each is a fetch, often paid. */
+const PRODUCT_PAGES_PER_SITE = 3;
 /** Whole-call deadline: a site still working then is reported as timed out and keeps its place for the next call. */
 const OPERATION_DEADLINE_MS = 90_000;
 /** Continuation calls read the cached copy of the page they continue, so row and product offsets still point at the same rows. */
@@ -37,17 +41,6 @@ interface SiteResult {
   report: MarketplaceReport;
   progress: Omit<SiteProgress, "returned">;
   served: Served<unknown>[];
-}
-
-/** Up to `size` at once, the next one starting as soon as one finishes. */
-async function pool<T, R>(items: readonly T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    for (let i = next++; i < items.length; i = next++) out[i] = await fn(items[i]!);
-  };
-  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
-  return out;
 }
 
 async function readOffers(engine: Engine, site: ShoppingSite, links: ProductLink[], input: ShoppingSearchQuery, scope: CallScope) {
@@ -127,7 +120,7 @@ async function searchSite(engine: Engine, key: Marketplace, at: SitePosition, qu
   let opened: number | undefined;
   if (outcome.products?.length && site.product) {
     products = outcome.products.length;
-    const batch = outcome.products.slice(at.x, at.x + Math.min(input.max_products, productBudget));
+    const batch = outcome.products.slice(at.x, at.x + Math.min(PRODUCT_PAGES_PER_SITE, productBudget));
     opened = batch.length;
     const offers = await readOffers(engine, site, batch, input, scope);
     for (const { link, got: o } of offers) {
@@ -163,7 +156,8 @@ async function searchSite(engine: Engine, key: Marketplace, at: SitePosition, qu
   const matches = titleMatcher(input.query, titleMatchFor(input.title_match, site));
   const titled = matches ? rows.filter((l) => matches(l.title)) : rows;
   const unmatched = rows.length - titled.length;
-  const { rows: kept, ignored } = applyFilters(titled, input, req);
+  const { rows: kept, ignored, contradicted } = applyFilters(titled, input, req);
+  for (const part of outcome.unapplied ?? []) if (!ignored.includes(part)) ignored.push(part);
   // A site that sells several games but cannot narrow to one: its rows are not filtered by game.
   if (input.game && !site.games && !req.applies?.game) ignored.push(RequestPart.Game);
   if (input.facets && !outcome.facets) ignored.push(RequestPart.Facets);
@@ -177,7 +171,7 @@ async function searchSite(engine: Engine, key: Marketplace, at: SitePosition, qu
       ...report,
       status: available.length ? SiteStatus.Ok : SiteStatus.Empty,
       // A loose site's count includes the rows that do not match: it is not stated then.
-      ...(outcome.total !== undefined && !unmatched ? { total: outcome.total } : {}),
+      ...(outcome.total !== undefined && !unmatched && !contradicted ? { total: outcome.total } : {}),
       ...(unmatched ? { unmatched } : {}),
       ...(ignored.length ? { ignored } : {}),
       ...(input.facets && outcome.facets ? { facets: outcome.facets } : {}),
@@ -212,7 +206,12 @@ export function combined(served: Served<unknown>[]): Served<unknown> {
   return { value: null, cache, attempts, provider: served.map((s) => s.provider).find(Boolean) ?? "none" } as Served<unknown>;
 }
 
-export async function shoppingSearchOp(engine: Engine, input: ShoppingSearchQuery, scope: CallScope): Op<ShoppingSearchResult> {
+export interface SearchOptions {
+  /** Score the rows with a decision model. Off for a caller that ranks them itself. */
+  score?: boolean;
+}
+
+export async function shoppingSearchOp(engine: Engine, input: ShoppingSearchQuery, scope: CallScope, { score = true }: SearchOptions = {}): Op<ShoppingSearchResult> {
   const startedAt = Date.now();
   const positions = await positionsOf(input);
   const keys = input.marketplaces.filter((k) => positions[k]);
@@ -227,10 +226,11 @@ export async function shoppingSearchOp(engine: Engine, input: ShoppingSearchQuer
     return r;
   });
   const served = { ...combined(sites.flatMap((s) => s.served)), parts: Object.fromEntries(sites.flatMap((s) => (s.served[0] ? [[s.key, s.served[0].provider]] : []))) };
-  const { results, consumed } = mergeSites(
+  const { results: merged, consumed } = mergeSites(
     sites.map((s) => ({ key: s.key, pool: SITES[s.key]?.listingPool, rows: s.rows })),
     input.max_results,
   );
+  const { rows: results, status: match_status } = score ? await matchListings(engine, input, merged, scope) : { rows: merged, status: undefined };
   const returned = new Map<string, number>();
   for (const l of results) returned.set(l.marketplace, (returned.get(l.marketplace) ?? 0) + 1);
   const next: Positions = {};
@@ -242,6 +242,7 @@ export async function shoppingSearchOp(engine: Engine, input: ShoppingSearchQuer
   const result = ShoppingSearchResultSchema.parse({
     query: input.query,
     results,
+    match_status,
     marketplaces: sites.map((s) => s.report),
     next_cursor: await encodeCursor(input, next),
     meta: { cache: served.cache, latency_ms: Date.now() - startedAt, attempts: served.attempts },

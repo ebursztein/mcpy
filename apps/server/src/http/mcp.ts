@@ -1,0 +1,36 @@
+/** The MCP endpoint; a session lists only its client's tools. */
+
+import { McpServer } from "@modelcontextprotocol/server";
+import { createMcpHandler } from "agents/mcp/server";
+import type { Handler } from "hono";
+import { registerMcpyTools } from "mcpy/mcp";
+import { sdkTools, stripUrlKey, type Client } from "../clients.js";
+import type { ServerEnv } from "../env.js";
+import { nameMcpMediaTypes } from "../mcp-accept.js";
+import { SERVICE_VERSION } from "../telemetry.js";
+import { registerUsageTools, type UsageDeps } from "../usage/api.js";
+import { Path, workerCtx, type AppEnv } from "./context.js";
+
+export function mcpHandler(config: ServerEnv, session?: { api: Parameters<typeof registerMcpyTools>[1]; client: Client; usage?: UsageDeps }) {
+  return createMcpHandler(
+    () => {
+      const server = new McpServer({ name: "mcpy", version: SERVICE_VERSION });
+      if (session) {
+        registerMcpyTools(server, session.api, { tools: sdkTools(session.client) });
+        if (session.usage) registerUsageTools(server, session.client, session.usage);
+      }
+      return server;
+    },
+    {
+      route: Path.Mcp,
+      allowedHostnames: config.ALLOWED_HOSTNAMES.length ? config.ALLOWED_HOSTNAMES : undefined,
+      allowedOriginHostnames: config.ALLOWED_ORIGIN_HOSTNAMES.length ? config.ALLOWED_ORIGIN_HOSTNAMES : undefined,
+    },
+  );
+}
+
+/** The key never travels past this point: a ?key= is stripped before the MCP handler sees the URL. */
+export const mcpRoute: Handler<AppEnv> = (c) => {
+  const session = { api: c.get("api"), client: c.get("client"), usage: c.get("usage") };
+  return mcpHandler(c.get("config"), session)(nameMcpMediaTypes(stripUrlKey(c.req.raw, new URL(c.req.url))), c.env, workerCtx(c));
+};

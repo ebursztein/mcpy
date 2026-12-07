@@ -10,6 +10,7 @@ import { HttpClient } from "./http/client.js";
 import { RetryPolicySchema } from "./http/retry.js";
 import { Mcpy } from "./mcpy.js";
 import type { CryptoProvider } from "./providers/crypto-types.js";
+import type { DecisionProvider } from "./providers/decision-types.js";
 import type { ListingProvider } from "./providers/listing-types.js";
 import type { PaperProvider } from "./providers/paper-types.js";
 import type { RealEstateFrProvider } from "./providers/realestate-fr-types.js";
@@ -47,6 +48,8 @@ export interface McpyOptions extends McpyConfig {
   stocks?: StockProvider[];
   /** French real estate sources; each answers the parts it knows, the first that can answers a part. */
   realEstateFr?: RealEstateFrProvider[];
+  /** Decision models, tried in order; shopping_search scores its listings with them. */
+  decisions?: DecisionProvider[];
   /** Defaults to a memory-only LayeredCache; give it `kv` to share entries across isolates. */
   cache?: LayeredCache;
   /** Defaults to no telemetry. */
@@ -68,6 +71,7 @@ export function createMcpy(options: McpyOptions = {}): Mcpy {
     cryptoProviders: options.crypto ?? [],
     stockProviders: options.stocks ?? [],
     realEstateFrProviders: options.realEstateFr ?? [],
+    decisionProviders: options.decisions ?? [],
     cache: options.cache ?? new LayeredCache(),
     http: new HttpClient({ fetch: options.fetch ?? globalThis.fetch.bind(globalThis), retry: config.retry }),
     breaker: new CircuitBreaker(config.breaker),

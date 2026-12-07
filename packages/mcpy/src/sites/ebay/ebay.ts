@@ -25,6 +25,7 @@ import { count, plus } from "../readers/values.js";
 import { SiteKind, type RawListing, type ShoppingSite } from "../types.js";
 import { browseFeed } from "./browse.js";
 import { ebayCard, ebayItemId, hiddenLabels, type EbayWords } from "./card.js";
+import { ebayItem } from "./item.js";
 import { ebayListingApi } from "./listing-api.js";
 
 const PAGE_SIZE = 60;
@@ -200,6 +201,7 @@ function site(l: EbayLocale): ShoppingSite {
     language: l.language,
     kind: SiteKind.Marketplace,
     listingId: ebayItemId,
+    itemUrl: (id) => (/^\d{9,15}$/.test(id) ? `https://${l.host}/itm/${id}` : undefined),
     // One item number is one listing on every eBay site, priced for each site's buyers.
     listingPool: "ebay",
     search(sq) {
@@ -212,6 +214,7 @@ function site(l: EbayLocale): ShoppingSite {
     read: (page) => readSearch(page.content, l.host, l.words),
     feed: browseFeed({ host: l.host, country: l.country, currency: l.currency }),
     api: ebayListingApi(l.market, l.host, l.words.freeShipping),
+    item: ebayItem,
   };
 }
 

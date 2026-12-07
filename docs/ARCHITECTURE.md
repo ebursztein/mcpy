@@ -34,7 +34,14 @@ Rules, each enforced by tests where possible:
    with exported constants, never free strings.
 5. **Modules stay under 300 lines.** A test fails the build otherwise.
 6. **One folder per provider**: `providers/<name>/{index,schemas,...}.ts`.
-7. **Minimal tools, maximal quality.** A domain gets one tool per thing a caller
+7. **Inputs are strict and validated by the SDK.** Every public input schema is
+   built with `strictInput` (api/input.ts): a parameter the tool does not take
+   is refused by name, never dropped. MCP tools register `advertised(schema)`,
+   the same JSON Schema with a validator that accepts anything, so the MCP
+   server hands raw arguments to the SDK and a bad call gets mcpy's error body
+   and a usage-log row like any other. REST GET reads query strings by the
+   route's schema (apps/server/src/query.ts): lists, numbers, booleans, JSON maps.
+8. **Minimal tools, maximal quality.** A domain gets one tool per thing a caller
    asks about, never one per source or data category. Each tool aggregates
    every source that knows a field, reconciles them into one curated answer
    (which value won and why, disagreements kept when they matter, derived
@@ -98,7 +105,26 @@ Everything mcpy keeps between calls goes through one small module, `src/cache/`:
 
 ## Shopping: services, sites, fetcher
 
-`shopping_search` and `shopping_item` add a layer between the API and the engine:
+The shopping tools add a layer between the API and the engine. `shopping_cards` is
+`shopping_search` with the trading-card parts (`game`, `card_condition`, `language`) and without
+`condition`; `shopping_fashion` is it with the fashion parts (`grade`, `size`, `size_system`,
+`color`, `fashion-schema.ts`) and without the general-goods ones. All are slices of one internal
+query (`schema.ts`, `cards.ts`, `fashion.ts`) run by the same service, so a vertical adds a schema,
+not a code path. Each tool refuses another's parts by name ("use shopping_fashion") rather than
+dropping them.
+
+- **Fashion** (`sites/fashion/`, ported from Shopishka): The RealReal (storefront GraphQL, store
+  grades), Poshmark (embedded page state, the seller's grade code; pages are `max_id`) and Gilt
+  (catalog JSON behind DataDome, fetched by the fallback chain). Grades sit on one scale, best
+  first (`FASHION_GRADE_ORDER`), with `grade_basis` saying who graded; Vinted maps onto it too.
+  `grades.ts` reads grades, seller claims, disclosed defects and measurements from text.
+- **shopping_item** reads the item page (`site.item`, else JSON-LD) and attaches the first
+  `images` photos (`photos.ts`: HttpClient `bytes()`, 1 MB cap, cached a day). Over MCP each photo
+  is an image content block and `structuredContent` drops the bytes; REST returns base64.
+- **shopping_similar** (`similar.ts`, `similar-rank.ts`) takes a listing's marketplace and id
+  (the site's `itemUrl` builds its page: fashion stores, Vinted, eBay), reads it, picks its vertical
+  (fashion stores in the listing's grade or better, a card site's game, else its own site),
+  builds a query per mode, runs the shared search once and ranks the window (no cursor).
 
 ```
 MCP / REST -> Mcpy facade -> services/shopping -> sites/<site> -> engine.page() -> providers -> HttpClient
@@ -124,7 +150,7 @@ MCP / REST -> Mcpy facade -> services/shopping -> sites/<site> -> engine.page() 
   (`ebay_de`, `cardmarket`, `leboncoin`...). A site knows its URLs, which
   filters its URL applies, and how to read its result page; it never fetches.
   Card marketplaces return product links; the service opens up to
-  `max_products` product pages and every seller's offer becomes a listing.
+  3 product pages per site per call (the cursor walks the rest) and every seller's offer becomes a listing.
   Shared readers: `sites/readers/` (embedded JSON, JSON-LD, HTML cards, values).
 - **Normalize** (`sites/normalize.ts`): a row is a listing only if its URL is
   on the site's host(s) with a listing id and a title; every other field is
@@ -327,9 +353,47 @@ structured log records with OTel semantic attribute names. Adapters:
 Every record carries `request.id` and `client.name` (the name bound to the API
 key that made the call).
 
+## Decision models
+
+A decision model (`providers/decision-types.ts`) answers typed questions about a state with
+probabilities: yes_no, choice or score, up to 64 at once. Services ask through
+`services/decide.ts`: models in order, 3 s each (`decisionTimeoutMs`), the spending limit applies,
+and the same question is answered from the cache for a week. It throws when no model answered;
+callers that can do without go on without. `providers/workers-ai` runs Cloudflare's Clef on the
+Worker's `AI` binding, with clef_flash when clef is slow or busy.
+
+The shopping searches (`shopping_search`, `shopping_cards`, `shopping_fashion`) are its first users
+(`services/shopping/match.ts`; `shopping_similar` ranks by its own rules): each row gets `match`, and
+`match_status` says whether they all did. Rows are never dropped unless the caller sets
+`min_match`, and only `sort: relevance` is reordered. The model sees title, price and condition,
+never the seller, and judges what the seller states, not whether an item is genuine.
+
+## The server's request pipeline
+
+`apps/server` is a Hono app; `src/index.ts` only assembles it. Every `/mcp` and `/v1/*` request
+runs the middleware in `src/http/pipeline.ts`, in order: `configured` (validated config, 500
+"server misconfigured" otherwise), `traced` (request id, span, telemetry flushed once the body is
+sent), `preflight` (`/mcp` only: a CORS preflight needs no key), `authenticated` (401, failures
+rate-limited per IP), `limited` (the client's rate limit) and `withSdk` (the SDK as this client
+calls it, its usage recorded and its cap enforced). Each step stores what it found on the Hono
+context (`src/http/context.ts`), so routes read the client, telemetry and SDK instead of
+rebuilding them. The `/v1` routes are `src/rest.ts` (every response carries the rate-limit policy, every
+operation its cache, cost and budget headers); the MCP endpoint is `src/http/mcp.ts`.
+Anything unexpected is answered "internal error" with the request id, and the span records it.
+`/health` runs none of this.
+
 ## Clients and auth
 
-`MCPY_CLIENTS` maps names to keys (`name:key[:admin]`; keys may contain ":").
+`MCPY_CLIENTS` maps names to keys (`name[/label]:key[:admin][:tools]`; keys may contain ":").
+A `+`-joined list of tool names (the SDK's `ToolName`s plus the server's `usage` and `usage_log`)
+limits a client's tools: `registerMcpyTools(server, api, { tools })` mounts only those, and REST
+answers 403 on every other route. An unknown name is refused at startup. `USER_TOOLS` and
+`ADMIN_TOOLS` (comma separated; unset: every tool) are the most each role may be given: a client
+without a list gets its role's tools, and one whose list goes beyond them is refused at startup.
+`/v1/admin/providers` and `/v1/admin/spending` are the admin role's alone, whatever its tools;
+`/v1/admin/dashboard` reads usage, so it also needs `usage`.
+A name may own several labeled keys (one per app); everything below (rate
+limit, cap, usage) is per name, and the label only marks log rows.
 A key is accepted as `Authorization: Bearer`, `X-API-Key`, or `?key=` (for
 URL-only web agents). Each client has its own rate limit (Workers Rate
 Limiting binding) and shows up by name in logs, traces and metrics. Failed
@@ -352,13 +416,17 @@ spend, cap, remaining and reset as headers (`apps/server/src/call-headers.ts`; R
 Usage: the server wraps the SDK it hands each request (usage/recorder.ts)
 so every call yields log rows from its input and result: tool, query (URL or
 search text), the other args as JSON (headers, body, script and cursor are
-never logged), domain, store (one row per store for shopping_search, with
-that store's cost), status, cache hit, attempts, duration and cost. The cost
+never logged), domain, store (one row per store for shopping_search and shopping_cards, with
+that store's cost), status, error code and `error_detail` (the message and
+details the caller got, from `toMcpyError`, so never an unexpected error's
+own text), cache hit, attempts, duration and cost. The cost
 comes through a spend limit wrapping the client's own, so failed calls count
 too. Rows are written after the response to one `UsageLog` Durable Object
 (one SQLite table for every client, 30 days); the `usage` / `usage_log`
 tools and `/v1/usage` routes are SQL over it. A client sees only its own
-rows; admins may ask for one client or all. The backend that served a call
+rows; admins may ask for one client or all. The website reads running totals kept as rows arrive (`usage/rollup.ts`:
+per hour and tool, per day and site, by client and key; built from the log the first time), never the log
+itself except to list calls. The backend that served a call
 comes from the SDK's `onServed` call-context hook (per store for shopping)
 and is stored as an opaque number; only admins are shown its name.
 
@@ -366,9 +434,8 @@ Dashboard data: the admin-only `/v1/admin/dashboard` gives every client's
 summary, the client x tool and day x tool stacks (usage/stacks.ts) and today's
 spend per cap. The pages live elsewhere: the maintainers' dashboard (dash.ly.tl,
 its own repository, behind Cloudflare Access) reads this route and
-`/v1/usage/log` over a service binding with an admin key. This server serves
-no pages and no static assets (removed 2026-11-25), and the lytl deployment
-answers on tools.ly.tl only (`workers_dev` and `preview_urls` off). Page
+`/v1/usage/log` over a service binding with an admin key. The lytl deployment
+answers on omnitoolkit.app and tools.ly.tl only (`workers_dev` and `preview_urls` off). Page
 attempt spans also carry the target host, so telemetry has cost per domain too.
 
 Owner alerts: the call context can also carry an `onQuota` sink. The chain
@@ -380,6 +447,52 @@ when an add moves a client's day total past its warning line
 (`CAP_WARNING_PERCENT` of the cap) and once when it passes the cap (the
 budget object returns the exact total each add replaced, so float sums
 cannot fire either twice).
+
+## Accounts and the website
+
+People sign in on the website (`apps/web`) and get keys, MCP access and a small daily budget with no
+one adding them. Off unless the `ACCOUNTS` database, `SITE_URL` and `AUTH_SECRET` are all set
+(`docs/SELF-SERVICE.md`). The SDK knows nothing of it: a signed-in person's request is a `Client` like
+any other, with a `person` on it.
+
+- **Who**: Better Auth on D1 (`accounts/auth.ts`): GitHub, Google, Apple, sessions, and OAuth for MCP
+  clients. Loaded on the first sign-in request of an isolate, so tool calls never pay for it.
+- **What they may do** is ours (`accounts/people.ts`): role, tools, cap. A person is named `u-` and 8
+  characters in usage and telemetry, never their email; `MCPY_CLIENTS` may not use the form. They are
+  created when first seen, and wait: until an admin approves them, with a budget and tools, they can
+  sign in and nothing else (403 "waiting for approval"). `ADMIN_ACCOUNTS` names admins by provider account id and is read on every
+  request. A person's tools never reach past their role's.
+- **Credentials** (`accounts/resolve.ts`): an API key (stored as a SHA-256, works on `/v1` and `/mcp`) or an
+  OAuth access token (`ota_`, opaque, `/mcp` only, checked against its expiry, its resource, its app and the
+  person's standing consent on every call). So revoking, disconnecting and blocking take effect on the next
+  request. `MCPY_CLIENTS` is asked when no account knows the key, and when the database cannot answer. A key
+  may have its own daily cap and tools, and acts as an admin only when made for it. A session cookie works on
+  `/api/site` and `/api/auth` only, never on `/v1` or `/mcp`: no other site can spend a person's budget
+  through their browser. Changes on `/api/site` also need the site's own `Origin`.
+- **Moving the server's keys** (`accounts/move-keys.ts`): an admin moves every `MCPY_CLIENTS` key into their
+  account, same value, cap, role and tools, with its usage filed under `client` or `client-label`. The
+  admin's own cap grows by the moved caps. The secret may keep the keys, as the fallback for a database
+  outage; a revoked moved key is remembered, so the secret cannot let it back in. An admin's keys each have
+  their own rate limit, and their caps page the owner, as configured clients' do.
+- **An app's own user** (`accounts/split-key.ts`): an admin gives one of their keys a person of its own, with no
+  account to sign in with. The key's cap becomes the person's; today's spending and the key's rows move too.
+  Its cap still pages the owner, by the key's name.
+- **Spending** (`accounts/spending.ts`): each person's cap (theirs, else `PERSON_DAILY_BUDGET_USD`), and one
+  ceiling shared by everyone on the default cap (`SIGNED_IN_DAILY_BUDGET_USD`, the `@signed-in` budget
+  object), because free accounts are cheap to make. Admins, and people whose cap an admin set, are outside
+  it. Configured clients are trusted, so their cap is checked once and may be overshot by calls in flight
+  (`SpendCheck`); people are not, so each paid attempt is counted before it runs (`SpendTake`), and a burst
+  cannot pass a cap. When the budget cannot answer, a person gets free sources only.
+- **MCP sign-in** (`http/oauth.ts`): a 401 on `/mcp` names the protected-resource metadata, which names the
+  authorization server; clients register themselves, and registering grants nothing until a person
+  consents. The one scope is `mcp`: apps get no name or email. All of it answers on `SITE_URL`'s host only.
+- **The site's API** (`src/site`) is `/api/site`; its pages are static files the Worker serves at a fixed
+  list of paths (`site/pages.ts`), with a strict content security policy and no framing
+  (`apps/web/public/_headers`). This reverses the 2026-11-25 rule that the server serves no pages: a
+  self-service site needs its pages on its sign-in's origin. dash.ly.tl stays a separate app.
+- **`apps/web`**: React, Tailwind, Untitled UI (copied into `src/untitled`, their style, not ours),
+  ApexCharts, TanStack Query, Table and Virtual. A tool's color is a shade of its family's hue
+  (`lib/tools.ts`), and every chart has a table view.
 
 ## User agents
 
