@@ -219,7 +219,7 @@ Pushover itself.
 | `CRYPTO_PROVIDERS` | `coinmetrics,kaspa,dash,mempool,coingecko,miningpoolstats` | Crypto sources, merged field by field |
 | `STOCK_PROVIDERS` | `yahoo,nasdaq,alphavantage,edgar` | Stock sources: quotes and history go down the list for the symbols earlier ones did not know; fundamentals come from filings |
 | `REALESTATE_FR_PROVIDERS` | `ban,cadastre,bdnb,rnic,ademe,dvf,georisques,gpu,carte_loyers,rent_caps_fr,bienici` | French real estate sources, all keyless; each answers its own part, and a part left out is reported in `coverage` |
-| `DECISION_PROVIDERS` | `clef,clef_flash` | Decision models, tried in order, 3 s each; they score how well listings match (`shopping_search`). Need a Workers AI binding named `AI` (`"ai": { "binding": "AI" }`); without it nothing is scored |
+| `DECISION_PROVIDERS` | `clef,clef_flash` | Decision models, tried in order, 3 s each; they score how well listings match (`shopping_search`) and keep cellars, parking spaces and life annuities out of real estate asking prices and rents (`realestate_fr_property`). Need a Workers AI binding named `AI` (`"ai": { "binding": "AI" }`); without it nothing is scored |
 | `LISTING_PROVIDERS` | `serpent` | Marketplace listing APIs, used only when no page source could fetch a shopping site's search page (today: the eBay sites) |
 | `ATTEMPT_TIMEOUT_MS` / `DEADLINE_MS` | `20000` / `60000` | Per attempt / per call |
 | `RETRIES` | `2` | Retries per upstream request |

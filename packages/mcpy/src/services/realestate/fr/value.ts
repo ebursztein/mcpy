@@ -29,10 +29,13 @@ export function similarAds(subject: Subject, ads: readonly FoundAd[], withinM: n
   });
 }
 
-function askingPerM2(ads: readonly FoundAd[]): Estimate | undefined {
+/** How the ads a decision model turned away are told (ad-check.ts). */
+export const leftOutNote = (n: number | undefined) => (n ? `; ${n} ad${n > 1 ? "s" : ""} nearby that ${n > 1 ? "were" : "was"} not a whole home on market terms left out` : "");
+
+function askingPerM2(ads: readonly FoundAd[], leftOut?: number): Estimate | undefined {
   return estimateFrom(
     ads.map((ad) => ({ value: ad.priceEur! / ad.areaM2!, weight: 1 })),
-    { basis: [ValueBasis.AskingPrice], method: "median of current ads for similar homes, over the same ground as the sales", cap: Confidence.Medium },
+    { basis: [ValueBasis.AskingPrice], method: `median of current ads for similar homes, over the same ground as the sales${leftOutNote(leftOut)}`, cap: Confidence.Medium },
   );
 }
 
@@ -41,6 +44,8 @@ export interface ValueInput {
   sales: readonly FoundSale[];
   index?: PriceIndex;
   ads: readonly FoundAd[];
+  /** Ads a decision model turned away before these. */
+  adsLeftOut?: number;
   ownAdId?: string;
   askingPriceEur?: number;
   /** An ad's blurred position: comparables are around its centre, not around the home. */
@@ -63,7 +68,7 @@ export function valueOf(input: ValueInput): FrValue {
   );
   const estimate = perM2 && subject.areaM2 !== undefined ? scaled(perM2, subject.areaM2, `price_per_m2 times ${subject.areaM2} m²`) : undefined;
   // The ring the sales come from: a street away may be another market.
-  const asking = askingPerM2(similarAds(subject, input.ads, ringM, input.ownAdId));
+  const asking = askingPerM2(similarAds(subject, input.ads, ringM, input.ownAdId), input.adsLeftOut);
   const level = index?.level();
   const change1y = index?.changePct(12);
   const change3y = index?.changePct(36);

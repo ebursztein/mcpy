@@ -5,20 +5,20 @@ import { Confidence, ValueBasis, type Estimate } from "../../../schemas-realesta
 import type { FrRent, FrRentCap } from "../../../schemas-realestate-fr.js";
 import type { Subject } from "./comparables.js";
 import { atMost, estimateFrom, median, MIN_EVIDENCE, rounder, scaled } from "../stats.js";
-import { similarAds } from "./value.js";
+import { leftOutNote, similarAds } from "./value.js";
 
 /** Ads needed for the local sample to weigh as much as the official indicator. */
 const EVEN_WEIGHT_ADS = 8;
 /** €/m²/month: below is a parking space, above a let priced by the night. */
 const PER_M2_BAND: readonly [number, number] = [3, 150];
 /** Rentals are fewer than sales: the neighbourhood, not the street. */
-const ADS_WITHIN_M = 1_500;
+export const ADS_WITHIN_M = 1_500;
 const euro1 = rounder(1);
 
 const perM2 = (ads: readonly FoundAd[]) => ads.map((ad) => ({ value: ad.priceEur! / ad.areaM2!, weight: 1 })).filter((i) => i.value >= PER_M2_BAND[0] && i.value <= PER_M2_BAND[1]);
 
-function fromAds(ads: readonly FoundAd[], kind: string): Estimate | undefined {
-  return estimateFrom(perM2(ads), { basis: [ValueBasis.AskingPrice], method: `median of current ${kind} ads for similar homes nearby, charges included`, digits: 1, cap: Confidence.Medium });
+function fromAds(ads: readonly FoundAd[], kind: string, leftOut?: number): Estimate | undefined {
+  return estimateFrom(perM2(ads), { basis: [ValueBasis.AskingPrice], method: `median of current ${kind} ads for similar homes nearby, charges included${leftOutNote(leftOut)}`, digits: 1, cap: Confidence.Medium });
 }
 
 /** The indicator and the ads, each weighed by how much it knows about this street. */
@@ -50,6 +50,8 @@ export interface RentInput {
   subject: Subject;
   indicator?: FoundRentIndicator | null;
   ads: readonly FoundAd[];
+  /** Ads a decision model turned away before these. */
+  adsLeftOut?: number;
   cap?: FrRentCap;
   valueEur?: number;
   ownAdId?: string;
@@ -58,9 +60,9 @@ export interface RentInput {
 export function rentOf(input: RentInput): FrRent {
   const { subject, cap } = input;
   const ads = similarAds(subject, input.ads, ADS_WITHIN_M, input.ownAdId);
-  const local = fromAds(ads.filter((ad) => ad.furnished === false), "unfurnished rental");
+  const local = fromAds(ads.filter((ad) => ad.furnished === false), "unfurnished rental", input.adsLeftOut);
   const unfurnished = input.indicator ? blend(input.indicator, local) : local;
-  const furnished = fromAds(ads.filter((ad) => ad.furnished === true), "furnished rental");
+  const furnished = fromAds(ads.filter((ad) => ad.furnished === true), "furnished rental", input.adsLeftOut);
   const area = subject.areaM2;
   const monthly = (e: Estimate | undefined) => (e && area !== undefined ? scaled(e, area, `per m² times ${area} m²`) : undefined);
   const monthlyUnfurnished = monthly(unfurnished);

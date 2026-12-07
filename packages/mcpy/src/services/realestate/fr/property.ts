@@ -10,20 +10,22 @@ import { RiskLevel, Section, type Coverage } from "../../../schemas-realestate.j
 import { FrPropertyResultSchema, FrHomeType, PlacePrecision, Transaction, type FrListing, type FrPlanning, type FrPropertyQuery, type FrPropertyResult, type FrRisks } from "../../../schemas-realestate-fr.js";
 import type { FoundPlanning, FoundRisk } from "../../../providers/realestate-fr-types.js";
 import { CoverageNotes } from "../coverage.js";
-import { pastSales, type Subject } from "./comparables.js";
+import { checkAds } from "./ad-check.js";
+import { FARTHEST_RING_M, pastSales, type Subject } from "./comparables.js";
 import { currentHomes, matchDiagnosis } from "./diagnoses.js";
 import { adsAround, capAround, pricesAround, readAd, salesAround, segmentOf } from "./gather.js";
 import { FrSources, Parts, pointId } from "./parts.js";
 import { locate, parcelOf, placeRow, type Located } from "./place.js";
 import { pickIndex } from "./price-index.js";
 import { rentCapOf } from "./rent-cap.js";
-import { rentOf } from "./rent.js";
+import { ADS_WITHIN_M, rentOf } from "./rent.js";
 import { rulesFor } from "./rules.js";
 import { buildingOf, factsOf, homeType } from "./subject.js";
 import { valueOf } from "./value.js";
 
 const DAY_MS = 86_400_000;
 const MAX_CONSTRAINT_NAMES = 5;
+const AD_CHECK_FAILED = "current ads could not all be checked for cellars, parking spaces and life annuities";
 
 function risksOf(found: readonly FoundRisk[]): FrRisks {
   const concerned = (r: FoundRisk) => r.address !== RiskLevel.None || r.town !== RiskLevel.None;
@@ -124,14 +126,20 @@ export async function frPropertyOp(engine: Engine, input: FrPropertyQuery, scope
   ]);
 
   const subject: Subject = { point: at.point, parcelId: parcel?.id, type: type ?? FrHomeType.Apartment, areaM2, rooms, landM2: facts.land_area_m2?.value };
+  const [forSale, forRent] = await Promise.all([
+    checkAds(engine, scope, subject, type ? (saleAds ?? []) : [], Transaction.Sale, FARTHEST_RING_M, ad?.id),
+    checkAds(engine, scope, subject, type ? (rentAds ?? []) : [], Transaction.Rent, ADS_WITHIN_M, ad?.id),
+  ]);
+  if (forSale.failed) notes.found(Section.Value, AD_CHECK_FAILED);
+  if (forRent.failed) notes.found(Section.Rent, AD_CHECK_FAILED);
   const askingPriceEur = input.asking_price_eur ?? (ad?.transaction === Transaction.Sale ? ad.priceEur : undefined);
   const value = type
-    ? valueOf({ subject, sales: around.sales, index: pickIndex(priceSeries, type), ads: saleAds ?? [], ownAdId: ad?.id, askingPriceEur, approximate: at.precision !== PlacePrecision.Address, today })
+    ? valueOf({ subject, sales: around.sales, index: pickIndex(priceSeries, type), ads: forSale.ads, adsLeftOut: forSale.leftOut, ownAdId: ad?.id, askingPriceEur, approximate: at.precision !== PlacePrecision.Address, today })
     : { comparables: [] };
   if (type && around.answered && !value.price_per_m2) notes.found(Section.Value, "too few recorded sales of similar homes nearby for an estimate");
   const rentCap = capSources && rentCapOf(capSources.town, capSources.zone, capSources.rows, { type, areaM2, rooms, year: facts.construction_year?.value });
   if (capSources && !capSources.zone) notes.lack(Section.Rent, "the rent control zone is not known at this precision");
-  const rent = type ? rentOf({ subject, indicator, ads: rentAds ?? [], cap: rentCap, valueEur: value.estimate?.value, ownAdId: ad?.id }) : { ...(rentCap ? { cap: rentCap } : {}) };
+  const rent = type ? rentOf({ subject, indicator, ads: forRent.ads, adsLeftOut: forRent.leftOut, cap: rentCap, valueEur: value.estimate?.value, ownAdId: ad?.id }) : { ...(rentCap ? { cap: rentCap } : {}) };
   const history = parcel ? pastSales(subject, around.sales) : [];
   const buildingRow = buildingOf(building, condominium, diagnoses);
   const risksRow = risks && risksOf(risks);

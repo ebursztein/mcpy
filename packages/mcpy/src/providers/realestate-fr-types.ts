@@ -165,6 +165,8 @@ export interface FoundAd {
   transaction: Transaction;
   type?: FrHomeType;
   title?: string;
+  /** The start of the ad's own text, plain. */
+  description?: string;
   priceEur?: number;
   areaM2?: number;
   landM2?: number;

@@ -28,6 +28,8 @@ const MIN_AREA_M2 = 9;
 const AREA_BAND = { [FrHomeType.Apartment]: 0.25, [FrHomeType.House]: 0.3 } as const;
 /** Rings searched in turn: the first holding enough sales is the neighbourhood. */
 const RINGS_M = [300, 600, 1_000, 2_000];
+/** The widest ground sales, and so sale ads, are taken from. */
+export const FARTHEST_RING_M = RINGS_M.at(-1)!;
 const ENOUGH = 12;
 const MAX_USED = 40;
 /** €/m² no home sells at between unrelated parties, anywhere in France. */

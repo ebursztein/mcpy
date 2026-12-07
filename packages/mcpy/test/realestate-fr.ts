@@ -1,7 +1,7 @@
 /** The French real estate network as recorded on 2026-11-29 for 13 rue de l'Arsenal, Paris 4e. */
 
 import { McpyError } from "mcpy";
-import { ademe, ban, bdnb, bienici, cadastre, carteLoyers, dvf, georisques, gpu, rentCapsFr, rnic, type PageProvider } from "mcpy/providers";
+import { ademe, ban, bdnb, bienici, cadastre, carteLoyers, dvf, georisques, gpu, rentCapsFr, rnic, type DecisionProvider, type PageProvider } from "mcpy/providers";
 import { fixture, responseAt, stubFetch, testMcpy } from "./helpers.js";
 
 const F = (name: string) => fixture(`realestate-fr/${name}`);
@@ -37,7 +37,7 @@ export type Override = readonly [RegExp, string | number];
 export const ADDRESS = "13 rue de l'Arsenal 75004 Paris";
 
 /** The SDK on that network; an override answers a URL with a body, or fails it with a status. */
-export function frSdk(overrides: readonly Override[] = [], pages: PageProvider[] = []) {
+export function frSdk(overrides: readonly Override[] = [], pages: PageProvider[] = [], decisions: DecisionProvider[] = []) {
   const { fetch, calls } = stubFetch((url) => {
     const found = overrides.find(([re]) => re.test(url));
     if (found) return typeof found[1] === "number" ? responseAt(url, "", { status: found[1] }) : responseAt(url, found[1], { headers: { "content-type": "application/json" } });
@@ -46,7 +46,7 @@ export function frSdk(overrides: readonly Override[] = [], pages: PageProvider[]
     return responseAt(url, route[1](url), { headers: { "content-type": "application/json" } });
   });
   const realEstateFr = [ban(), cadastre(), bdnb(), rnic(), ademe(), dvf(), georisques(), gpu(), carteLoyers(), rentCapsFr(), bienici()];
-  return { ...testMcpy({ fetch, realEstateFr, pages, retry: { retries: 0, baseDelayMs: 1, maxDelayMs: 1 } }), calls };
+  return { ...testMcpy({ fetch, realEstateFr, pages, decisions, retry: { retries: 0, baseDelayMs: 1, maxDelayMs: 1 } }), calls };
 }
 
 export { EMPTY_TABLE };

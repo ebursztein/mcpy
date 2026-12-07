@@ -303,6 +303,12 @@ tools: `docs/realestate/PROPOSAL.md`.
 - **Rent** (`rent.ts`, `rent-cap.ts`): current ads and the ministry's indicator blended by how many
   ads there are; the cap is the order in force for the zone, era and rooms. Caps exclude charges and
   ads include them: they are compared only when ads state both.
+- **Ads are checked** (`ad-check.ts`): portals file cellars, parking spaces, life annuities, managed
+  residence units and flatshare rooms as flats. A decision model reads the nearest 60 ads that could
+  enter a figure (title, price, area, rooms, the first 700 characters of the agency's text) and those
+  it calls something else leave the asking prices and rents; the figure's `method` says how many.
+  Without a model every ad is kept; when it fails, `coverage` says the ads were not all checked. The
+  questions are tested on 279 labelled live ads (`test/live/ad-check.live.test.ts`).
 - **Law is dated** (`rules.ts`): every rule carries its source and `verified_on`; a pending bill is
   described, never applied. Re-read the sources before editing. As of 2026-11-29: rent control to
   2028-11-24 (law 2026-1072), energy rental ban in force with a repeal voted at first reading.
@@ -362,7 +368,12 @@ and the same question is answered from the cache for a week. It throws when no m
 callers that can do without go on without. `providers/workers-ai` runs Cloudflare's Clef on the
 Worker's `AI` binding, with clef_flash when clef is slow or busy.
 
-The shopping searches (`shopping_search`, `shopping_cards`, `shopping_fashion`) are its first users
+`services/judge.ts` asks one yes/no question of each of many rows: 12 rows a call, 3 calls at once
+(measured on listings), each row's answer the probability of yes, or nothing when its batch failed.
+Its users are the shopping searches and the real estate ad check (above); a service supplies what
+the model sees of a row and the question, and decides what a score does.
+
+The shopping searches (`shopping_search`, `shopping_cards`, `shopping_fashion`) score listings
 (`services/shopping/match.ts`; `shopping_similar` ranks by its own rules): each row gets `match`, and
 `match_status` says whether they all did. Rows are never dropped unless the caller sets
 `min_match`, and only `sort: relevance` is reordered. The model sees title, price and condition,

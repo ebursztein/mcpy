@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { DpeClassSchema, Transaction } from "../../schemas-realestate-fr.js";
+import { clip } from "../../content/text.js";
 import { getJson } from "../json-get.js";
 import { getRequired, optBool, optNumber, optText } from "../realestate-fr-read.js";
 import type { FoundAd, RealEstateFrProvider } from "../realestate-fr-types.js";
@@ -11,6 +12,11 @@ const SITE = "https://www.bienici.com";
 const SUGGEST = "https://res.bienici.com/suggest.json";
 /** A city lists thousands: the newest ones are a sample that does not depend on price, and 300 weigh about 2.5 MB. */
 const MAX_ADS = 300;
+/**
+ * The start of an agency's text: what the home is (a cellar sold as a one-room
+ * flat, a life annuity, bare ownership) comes first, and the rest costs tokens.
+ */
+const DESCRIPTION_CHARS = 700;
 /** Ads without a date carry the epoch. */
 const EARLIEST = "2000-01-01";
 
@@ -20,6 +26,7 @@ const AdSchema = z.object({
   adType: z.string(),
   propertyType: z.string(),
   title: optText,
+  description: optText,
   postalCode: optText,
   city: optText,
   price: optNumber,
@@ -50,6 +57,20 @@ const AdSchema = z.object({
 const SuggestSchema = z.array(z.object({ insee_codes: z.array(z.string()).nullish(), postalCodes: z.array(z.string()).nullish(), zoneIds: z.array(z.string()).nullish() }));
 
 const TYPES: Readonly<Record<string, FoundAd["type"]>> = { flat: "apartment", house: "house" };
+/** Agencies write their text as HTML fragments: line breaks, a few entities. */
+function plainText(html: string | undefined): string | undefined {
+  const text = html
+    ?.replace(/<br\s*\/?>|<\/p>/gi, " ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&(?:nbsp|#160);/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, " ")
+    .trim();
+  return text ? clip(text, DESCRIPTION_CHARS) : undefined;
+}
+
 /** Agencies write 0 for fees and years they do not state. */
 const positive = (n: number | undefined) => (n && n > 0 ? n : undefined);
 
@@ -61,6 +82,7 @@ export function toAd(ad: z.infer<typeof AdSchema>): FoundAd {
     transaction: ad.adType === "rent" ? Transaction.Rent : Transaction.Sale,
     type: TYPES[ad.propertyType],
     title: ad.title,
+    description: plainText(ad.description),
     priceEur: positive(ad.price),
     areaM2: positive(ad.surfaceArea),
     landM2: positive(ad.landSurfaceArea),

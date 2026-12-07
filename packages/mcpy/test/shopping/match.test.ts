@@ -84,4 +84,16 @@ describe("shopping_search match scores", () => {
     expect((await search(undefined)).match_status).toBeUndefined();
     expect((await search(undefined, { wanted: "x" })).match_status).toBe("unscored");
   });
+
+  it("asks the model exactly what it was measured on: the buyer's search, listings L0.. with title, price and condition", async () => {
+    const { provider, requests } = model(ps4);
+    await search(provider);
+    const req = requests[0]!;
+    expect(Object.keys(req.state as object)).toEqual(["buyer_search", "listings"]);
+    expect((req.state as { buyer_search: string }).buyer_search).toBe("PS5 Pro");
+    const listings = (req.state as { listings: Record<string, object> }).listings;
+    expect(Object.keys(listings).slice(0, 3)).toEqual(["L0", "L1", "L2"]);
+    for (const l of Object.values(listings)) expect(Object.keys(l).every((k) => ["title", "price", "condition"].includes(k))).toBe(true);
+    expect(req.questions["L0"]).toEqual({ type: "yes_no", ask: expect.stringMatching(/^A buyer searched for "PS5 Pro"\. Is listing L0 exactly that product itself/) });
+  });
 });
