@@ -60,28 +60,8 @@ describe("search routing", () => {
   });
 });
 
-describe("thorough mode", () => {
-  it("merges sources, counts agreement and ranks agreed results first", async () => {
-    const a = fakeSearch("a", [hit(1), hit(2), hit(3)]);
-    const b = fakeSearch("b", [hit(3, { date: "2026-10-01" }), hit(4), { ...hit(1), url: "https://www.site1.example/page/?utm_source=x" }]);
-    const { mcpy } = testMcpy({ search: [a, b] });
-    const r = await mcpy.search({ query: "q", mode: SearchMode.Thorough });
-    expect(a.calls + b.calls).toBe(2);
-    const byUrl = Object.fromEntries(r.results.map((h) => [resultKey(h.url), h]));
-    expect(byUrl["site1.example/page"].sources).toBe(2);
-    expect(byUrl["site3.example/page"]).toMatchObject({ sources: 2, date: "2026-10-01" });
-    expect(r.results.slice(0, 2).every((h) => h.sources === 2)).toBe(true);
-    expect(r.results).toHaveLength(4);
-  });
-
-  it("returns what it has when one source fails, and fails only when all do", async () => {
-    const { mcpy } = testMcpy({ search: [fakeSearch("ok", [hit(1)]), fakeSearch("down", new Error("boom"))] });
-    expect((await mcpy.search({ query: "q", mode: SearchMode.Thorough })).results).toHaveLength(1);
-    const { mcpy: dead } = testMcpy({ search: [fakeSearch("x", new Error("a")), fakeSearch("y", new Error("b"))] });
-    expect(((await dead.search({ query: "q", mode: SearchMode.Thorough }).catch((e) => e)) as McpyError).code).toBe(ErrorCode.UpstreamFailed);
-  });
-
-  it("fast mode asks one source and still dedupes", async () => {
+describe("source order", () => {
+  it("asks one source and still dedupes", async () => {
     const a = fakeSearch("a", [hit(1), { ...hit(1), url: "https://site1.example/page/" }]);
     const b = fakeSearch("b", [hit(2)]);
     const { mcpy } = testMcpy({ search: [a, b] });
@@ -92,16 +72,15 @@ describe("thorough mode", () => {
 });
 
 describe("search cache", () => {
-  it("keys on every parameter, including mode and type", async () => {
+  it("keys on every parameter, including type", async () => {
     const p = fakeSearch("p", [hit(1)]);
     const { mcpy } = testMcpy({ search: [p] });
     await mcpy.search({ query: "q" });
     expect((await mcpy.search({ query: "Q" })).meta.cache).toBe(CacheStatus.Hit);
     await mcpy.search({ query: "q", type: SearchType.News });
-    await mcpy.search({ query: "q", mode: SearchMode.Thorough });
     await mcpy.search({ query: "q", page: 2 });
     await mcpy.search({ query: "q", country: "de" });
-    expect(p.calls).toBe(5);
+    expect(p.calls).toBe(4);
   });
 });
 

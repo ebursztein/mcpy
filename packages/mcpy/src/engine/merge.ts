@@ -1,5 +1,5 @@
 /**
- * Combining result lists from several search sources (thorough mode).
+ * Result lists: deduplicating one source's list by normalized URL (and rank fusion across lists).
  *
  * Reciprocal rank fusion: each list contributes 1 / (K + rank) to every
  * result it contains, so results ranked high by several sources rise to the

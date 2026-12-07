@@ -67,7 +67,7 @@ describe("McpyClient requests", () => {
     expect(await c.search({ query: "  q  ", max_results: 3 })).toEqual(searchResult);
     expect(calls.map((x) => x.url)).toEqual([`${BASE}${RestRoute.Grep}`, `${BASE}${RestRoute.Search}`]);
     expect(calls[0].body).toEqual({ url: "https://example.com/a", pattern: "hit", literal: false, context: 3, max_matches: 20, format: PageFormat.Markdown, render: false, method: HttpMethod.Get });
-    expect(calls[1].body).toEqual({ query: "q", type: "web", max_results: 3, page: 1, mode: "fast", max_age: 900 });
+    expect(calls[1].body).toEqual({ query: "q", type: "web", max_results: 3, page: 1, max_age: 900 });
   });
 
   it("strips a trailing slash from the base URL", async () => {

@@ -145,7 +145,7 @@ export function registerMcpyTools(server: McpServer, api: McpyApi, options: Mcpy
       {
         title: "Web Search",
         description:
-          "Search the web, news, images, videos, shopping, jobs or places. Filter by country, language, recency (hour/day/week/month/year) and sites. mode=thorough combines several sources for better coverage. Read a result with web_fetch.",
+          "Search the web, news, images, videos, shopping, jobs or places. Filter by country, language, recency (hour/day/week/month/year) and sites. Read a result with web_fetch.",
         inputSchema: advertised(SearchInputSchema),
         outputSchema: SearchResultSchema,
         annotations: READ_ONLY,

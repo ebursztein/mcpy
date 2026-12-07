@@ -104,7 +104,9 @@ export const EnvSchema = z.object({
 
   // Routing between providers
   PAGE_PROVIDERS: csv(ProviderIdSchema, [ProviderId.Direct, ProviderId.CloudflareBrowser, ProviderId.Firecrawl, ProviderId.BrightData]),
-  SEARCH_PROVIDERS: csv(ProviderIdSchema, [ProviderId.Serpent, ProviderId.Firecrawl, ProviderId.BrightData]),
+  // Firecrawl is not in the default: a search there costs 2 credits per 10 results (~$0.016 for 12),
+  // 10-26x the others, and it was mostly paid when the cheaper sources had found nothing.
+  SEARCH_PROVIDERS: csv(ProviderIdSchema, [ProviderId.Serpent, ProviderId.BrightData]),
   PAPER_PROVIDERS: csv(ProviderIdSchema, [ProviderId.OpenAlex, ProviderId.Arxiv, ProviderId.PubMed, ProviderId.SemanticScholar]),
   /** Marketplace listing APIs, the last resort for shopping sites no page source could fetch. */
   LISTING_PROVIDERS: csv(ProviderIdSchema, [ProviderId.Serpent]),

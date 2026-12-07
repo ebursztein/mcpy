@@ -4,7 +4,7 @@
  */
 
 import { z } from "zod";
-import { strictInput } from "./api/input.js";
+import { retired, strictInput } from "./api/input.js";
 import type { FetchBatchInput, FetchBatchResult } from "./schemas-batch.js";
 import type { PaperSearchInput, PaperSearchResult } from "./schemas-papers.js";
 import type { CryptoCoinInput, CryptoCoinResult, CryptoMarketInput, CryptoMarketResult } from "./schemas-crypto.js";
@@ -136,7 +136,10 @@ export const GrepInputSchema = strictInput({
   free_only: freeOnly,
 });
 
-export const SearchInputSchema = strictInput({
+/** Search parameters no longer taken: `mode` (thorough paid every source for each search). */
+export const RETIRED_SEARCH_PARAMETERS = ["mode"] as const;
+
+const searchInput = strictInput({
   query: z.string().trim().min(1).max(500),
   type: SearchTypeSchema.default(SearchType.Web).describe("web, news, images, videos, shopping, jobs or places"),
   max_results: z.number().int().min(1).max(MAX_SEARCH_RESULTS).default(10),
@@ -155,10 +158,10 @@ export const SearchInputSchema = strictInput({
   device: DeviceSchema.optional().describe("Search as a desktop or mobile user"),
   sites: z.array(hostname).min(1).max(MAX_SITES).optional().describe("Only results from these sites"),
   exclude_sites: z.array(hostname).min(1).max(MAX_SITES).optional().describe("No results from these sites"),
-  mode: SearchModeSchema.default(SearchMode.Fast).describe("fast: first source that answers; thorough: combine all sources (slower, costs more)"),
   max_age: maxAgeField(DEFAULT_MAX_AGE_SECONDS.search),
 })
   .refine((s) => !(s.sites && s.exclude_sites), { message: "use either sites or exclude_sites, not both", path: ["exclude_sites"] });
+export const SearchInputSchema = retired(searchInput, RETIRED_SEARCH_PARAMETERS);
 
 export const ResultMetaSchema = z.object({
   cache: CacheStatusSchema,
@@ -210,6 +213,7 @@ export const SearchHitSchema = z.object({
   company: z.string().optional(),
   location: z.string().optional(),
   duration: z.string().optional(),
+  // Always 1 since thorough mode was removed; kept because MCP clients validate against the output schema they saved.
   sources: z.number().int().min(1).describe("How many independent sources returned this result"),
 });
 

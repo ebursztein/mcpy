@@ -58,7 +58,7 @@ which tool to use when, errors, and safety rules.
 - `recency`: `hour`, `day`, `week`, `month`, `year`. `device`: `desktop`, `mobile`.
 - `country` / `language`: two-letter codes (`us`, `fr`, `en`). Hints: a source that cannot honor them still answers.
 - `sites` / `exclude_sites`: hostnames.
-- `mode`: `fast` (first source that answers) or `thorough` (every source that supports the request, merged; results carry `sources`, the number of sources that returned them).
+- `mode` (paper_search): `fast` (first index that answers) or `thorough` (every index that supports the request, merged; results carry `sources`, the number of indexes that returned them). web_search has no modes: it asks its sources in order, cheapest first, and the first that finds something answers.
 - `render: true`: run the page's JavaScript in a real browser first, for pages that fill in their content with scripts; `wait_ms` (up to 15,000) gives it extra time. Only sources that render are tried; `no_providers` when the server has none.
 - `method`: `GET` (default), `HEAD`, or `POST`, `PUT`, `PATCH`, `DELETE` with a `body` (up to 100,000 characters) for APIs that take one; a JSON body without a `Content-Type` header is sent as `application/json`. Only a direct request sends a method other than GET (no paid fallback). A POST or PATCH is never sent twice unless the target answers 408, 425 or 429; PUT and DELETE retry as GETs do. `headers`: up to 20 extra request headers (`Host`, `Content-Length` and connection headers are refused). Method, body, headers and `render` are all part of the cache key. These fields need POST /v1/fetch with a JSON body.
 - `max_age` on fetch and grep defaults to an hour for GET and HEAD, and to 0 for POST, PUT, PATCH and DELETE: a write reaches the site every time unless you pass one (a JSON-RPC read, say). A write's cached answer is kept for the client that sent it; a read's is shared.
@@ -212,7 +212,7 @@ Pushover itself.
 | `ADMIN_ACCOUNTS` | - | Signed-in admins, as `provider:account-id` |
 | `PERSON_DAILY_BUDGET_USD` / `SIGNED_IN_DAILY_BUDGET_USD` | `0.25` / `5` | Estimated USD a day for a signed-in person, and for all of them on that default together |
 | `PAGE_PROVIDERS` | `direct,cloudflare_browser,firecrawl,brightdata` | Page fallback order |
-| `SEARCH_PROVIDERS` | `serpent,firecrawl,brightdata` | Search fallback order (cheapest first) |
+| `SEARCH_PROVIDERS` | `serpent,brightdata` | Search fallback order (cheapest first; `firecrawl` can be added, at ~$0.016 a search) |
 | `PAPER_PROVIDERS` | `openalex,arxiv,pubmed,semantic_scholar` | Paper index order |
 | `CRYPTO_PROVIDERS` | `coinmetrics,kaspa,dash,mempool,coingecko,miningpoolstats` | Crypto sources, merged field by field |
 | `STOCK_PROVIDERS` | `yahoo,nasdaq,alphavantage,edgar` | Stock sources: quotes and history go down the list for the symbols earlier ones did not know; fundamentals come from filings |
@@ -246,7 +246,7 @@ Pushover itself.
 | `SEMANTIC_SCHOLAR_API_KEY` | - | Enables Semantic Scholar (anonymous calls are rate-limited) |
 | `NCBI_API_KEY`, `NCBI_EMAIL` | - | Optional for PubMed: a free key raises the limit from 3 to 10 requests/s |
 | `PAPER_CACHE_TTL_SECONDS` | `86400` | Paper search cache TTL |
-| `THOROUGH_GRACE_MS` | `8000` | Thorough mode: how long to wait for other sources after the first answers |
+| `THOROUGH_GRACE_MS` | `8000` | paper_search thorough mode and crypto sources: how long to wait for other sources after the first answers |
 
 Everything is validated with zod at startup; a bad value fails closed with a
 clear log line. A provider without credentials is skipped.

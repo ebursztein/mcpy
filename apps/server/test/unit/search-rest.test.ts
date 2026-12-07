@@ -16,7 +16,7 @@ describe("GET /v1/search with friendly query parameters", () => {
   });
 
   it("validates every friendly field", async () => {
-    for (const bad of ["type=podcasts", "recency=decade", "country=usa", "device=watch", "mode=slow", "page=0", "max_results=500"]) {
+    for (const bad of ["type=podcasts", "recency=decade", "country=usa", "device=watch", "page=0", "max_results=500"]) {
       const res = await call(`${RestRoute.Search}?query=rust&${bad}`);
       expect(res.status, bad).toBe(400);
       expect((await errorOf(res)).code, bad).toBe(ErrorCode.InvalidInput);

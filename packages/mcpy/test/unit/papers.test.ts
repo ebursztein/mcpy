@@ -113,6 +113,17 @@ describe("merging papers across indexes", () => {
 });
 
 describe("paper_search results", () => {
+  // Regression: thorough paper search took 55 s because one index was slow.
+  it("thorough mode answers with the indexes that made it within the grace period", async () => {
+    const quick = index("quick", [paper("A")]);
+    const slow = { ...index("slow", []), searchPapers: () => new Promise<FoundPaper[]>((r) => setTimeout(() => r([]), 5_000)) };
+    const { mcpy } = testMcpy({ papers: [quick, slow], limits: { thoroughGraceMs: 50 } });
+    const t = Date.now();
+    const r = await mcpy.papers({ query: "q", mode: SearchMode.Thorough });
+    expect(Date.now() - t).toBeLessThan(2_000);
+    expect(r.results.map((p) => p.title)).toEqual(["A"]);
+  });
+
   it("thorough mode combines indexes; fast mode asks one", async () => {
     const a = index("a", [paper("Shared", { doi: "10.1/s" }), paper("OnlyA")]);
     const b = index("b", [paper("Shared", { doi: "10.1/S" }), paper("OnlyB")]);
