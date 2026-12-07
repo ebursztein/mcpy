@@ -54,6 +54,10 @@ const bars = await mcpy.stockHistory({ symbol: "AAPL", from: "2016-01-01", inter
 bars.bars[0];                     // { date, open, high, low, close, adj_close, volume }; bars.dividends, bars.splits
 const filed = await mcpy.stockFundamentals({ symbol: "AAPL", years: 5 });
 filed.years[0];                   // { period_end, revenue_usd, net_income_usd, eps_diluted_usd, free_cash_flow_usd, assets_usd, ... }
+
+// realEstateFr: [ban(), cadastre(), bdnb(), rnic(), ademe(), dvf(), georisques(), gpu(), carteLoyers(), rentCapsFr(), bienici()]
+const home = await mcpy.realestate.frProperty({ address: "13 rue de l'Arsenal 75004 Paris", area_m2: 58, rooms: 3 });
+home.value.estimate;              // { value, low, high, confidence, basis, evidence, as_of, method }; home.value.comparables, home.rent, home.rules, home.coverage
 ```
 
 Inputs and outputs are zod schemas (`FetchInputSchema`, `FetchResultSchema`,
@@ -65,7 +69,7 @@ Inputs and outputs are zod schemas (`FetchInputSchema`, `FetchResultSchema`,
 | Import | What |
 | --- | --- |
 | `mcpy` | `createMcpy`, schemas, enums, errors, caches |
-| `mcpy/providers` | Backends: `direct`, `cloudflareBrowser`, `firecrawl`, `firecrawlSearch`, `brightData`, `brightDataSearch`, `openAlex`, `arxiv`, `semanticScholar`, the crypto sources, and the stock sources `yahoo`, `nasdaq`, `alphaVantage`, `edgar` |
+| `mcpy/providers` | Backends: `direct`, `cloudflareBrowser`, `firecrawl`, `firecrawlSearch`, `brightData`, `brightDataSearch`, `openAlex`, `arxiv`, `semanticScholar`, the crypto sources, the stock sources `yahoo`, `nasdaq`, `alphaVantage`, `edgar`, and the French real estate sources `ban`, `cadastre`, `bdnb`, `rnic`, `ademe`, `dvf`, `georisques`, `gpu`, `carteLoyers`, `rentCapsFr`, `bienici` |
 | `mcpy/telemetry` | OpenTelemetry-shaped spans and logs; sinks for console, OTLP, Analytics Engine, and an `@opentelemetry/api` bridge |
 | `mcpy/client` | `McpyClient`: typed client for a hosted mcpy server, same API as the SDK |
 | `mcpy/mcp` | `registerMcpyTools(server, api)`: mounts the tools on any MCP server |

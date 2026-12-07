@@ -12,6 +12,7 @@ import { Mcpy } from "./mcpy.js";
 import type { CryptoProvider } from "./providers/crypto-types.js";
 import type { ListingProvider } from "./providers/listing-types.js";
 import type { PaperProvider } from "./providers/paper-types.js";
+import type { RealEstateFrProvider } from "./providers/realestate-fr-types.js";
 import type { StockProvider } from "./providers/stock-types.js";
 import type { PageProvider, SearchProvider } from "./providers/types.js";
 import { Telemetry } from "./telemetry/telemetry.js";
@@ -44,6 +45,8 @@ export interface McpyOptions extends McpyConfig {
   crypto?: CryptoProvider[];
   /** Stock sources, asked in this order: a later one only for what earlier ones did not answer. */
   stocks?: StockProvider[];
+  /** French real estate sources; each answers the parts it knows, the first that can answers a part. */
+  realEstateFr?: RealEstateFrProvider[];
   /** Defaults to a memory-only LayeredCache; give it `kv` to share entries across isolates. */
   cache?: LayeredCache;
   /** Defaults to no telemetry. */
@@ -64,6 +67,7 @@ export function createMcpy(options: McpyOptions = {}): Mcpy {
     listingProviders: options.listings ?? [],
     cryptoProviders: options.crypto ?? [],
     stockProviders: options.stocks ?? [],
+    realEstateFrProviders: options.realEstateFr ?? [],
     cache: options.cache ?? new LayeredCache(),
     http: new HttpClient({ fetch: options.fetch ?? globalThis.fetch.bind(globalThis), retry: config.retry }),
     breaker: new CircuitBreaker(config.breaker),

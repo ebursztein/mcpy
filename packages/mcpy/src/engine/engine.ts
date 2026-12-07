@@ -6,6 +6,7 @@ import type { FetchedPage, FoundPage, PageProvider, PageRequest, ProviderCall, S
 import type { PaperProvider, PaperRequest } from "../providers/paper-types.js";
 import type { CryptoProvider } from "../providers/crypto-types.js";
 import type { StockProvider } from "../providers/stock-types.js";
+import type { RealEstateFrProvider } from "../providers/realestate-fr-types.js";
 import type { ListingPage, ListingProvider, ListingRequest } from "../providers/listing-types.js";
 import { Attr } from "../telemetry/attributes.js";
 import type { Telemetry } from "../telemetry/telemetry.js";
@@ -45,6 +46,8 @@ export interface EngineDeps {
   cryptoProviders?: CryptoProvider[];
   /** Stock quote, history and fundamentals sources (services/stocks). */
   stockProviders?: StockProvider[];
+  /** French real estate sources (services/realestate/fr). */
+  realEstateFrProviders?: RealEstateFrProvider[];
   cache: LayeredCache;
   http: HttpClient;
   breaker: CircuitBreaker;
@@ -99,6 +102,10 @@ export class Engine {
 
   get stockProviders(): StockProvider[] {
     return this.deps.stockProviders ?? [];
+  }
+
+  get realEstateFrProviders(): RealEstateFrProvider[] {
+    return this.deps.realEstateFrProviders ?? [];
   }
 
   /** Tunables an operation kept in its own module needs (grace period, cache lifetimes). */

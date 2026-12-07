@@ -11,7 +11,7 @@
  * through its ticker list, which the service keeps a day (`directory`).
  */
 
-import { getStockJson, pooled } from "../stock-http.js";
+import { getJson, pooled } from "../json-get.js";
 import type { FiledFact, FoundFundamentals, FundamentalMeasure, StockCapabilities, StockProvider } from "../stock-types.js";
 import { ProviderId, type ProviderCall } from "../types.js";
 import { ConceptResponseSchema, TickersResponseSchema, type ConceptFact } from "./schemas.js";
@@ -109,7 +109,7 @@ export function edgar(options: EdgarOptions = {}): StockProvider {
     costPerCall: options.costPerCall ?? 0,
     capabilities: EDGAR_CAPABILITIES,
     async directory(call) {
-      const body = await getStockJson({ url: SEC_TICKERS, headers: headers(call), maxBytes: MAX_TICKERS_BYTES }, TickersResponseSchema, call, "SEC");
+      const body = await getJson({ url: SEC_TICKERS, headers: headers(call), maxBytes: MAX_TICKERS_BYTES }, TickersResponseSchema, call, "SEC");
       const out: Record<string, string> = {};
       // The list is ordered by size: a ticker listed twice keeps its first (larger) company.
       for (const row of Object.values(body ?? {})) out[row.ticker.toUpperCase()] ??= paddedCik(row.cik_str);
@@ -121,7 +121,7 @@ export function edgar(options: EdgarOptions = {}): StockProvider {
       const jobs = measures.flatMap(([measure, tags]) => tags.map((tag) => ({ measure, tag })));
       let name: string | undefined;
       const answers = await pooled(jobs, CONCURRENCY, async ({ tag }) => {
-        const body = await getStockJson({ url: conceptUrl(cik, tag), headers: headers(call), notFound: [404] }, ConceptResponseSchema, call, "SEC");
+        const body = await getJson({ url: conceptUrl(cik, tag), headers: headers(call), notFound: [404] }, ConceptResponseSchema, call, "SEC");
         name ??= body?.entityName ?? undefined;
         return body ? factsOf(body.units[tag.unit] ?? []) : undefined;
       });

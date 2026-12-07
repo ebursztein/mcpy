@@ -48,15 +48,16 @@ const failing: McpyApi = {
   stockQuote: () => Promise.reject(new McpyError(ErrorCode.NoProviders, "no stock source is configured for quotes")),
   stockHistory: () => Promise.reject(new McpyError(ErrorCode.NotFound, "no source has prices for ZZZZ")),
   stockFundamentals: () => Promise.reject(new McpyError(ErrorCode.InvalidInput, "invalid input")),
+  realestate: { frProperty: () => Promise.reject(new McpyError(ErrorCode.NotFound, "address not found in France")) },
   fetchBatch: () => Promise.reject(new McpyError(ErrorCode.InvalidInput, "invalid input")),
 };
 
 describe("registerMcpyTools registration", () => {
   const tools = capture(sdk());
 
-  it("registers exactly the fetch, grep, search, paper, shopping, crypto and stock tools", () => {
+  it("registers exactly the fetch, grep, search, paper, shopping, crypto, stock and real estate tools", () => {
     expect([...tools.keys()].sort()).toEqual(
-      [ToolName.Fetch, ToolName.Grep, ToolName.Search, ToolName.Papers, ToolName.Shopping, ToolName.ShoppingItem, ToolName.CryptoMarket, ToolName.CryptoCoin, ToolName.StockQuote, ToolName.StockHistory, ToolName.StockFundamentals].sort(),
+      [ToolName.Fetch, ToolName.Grep, ToolName.Search, ToolName.Papers, ToolName.Shopping, ToolName.ShoppingItem, ToolName.CryptoMarket, ToolName.CryptoCoin, ToolName.StockQuote, ToolName.StockHistory, ToolName.StockFundamentals, ToolName.RealEstateFrProperty].sort(),
     );
   });
 
@@ -167,11 +168,11 @@ describe("real McpServer over an in-memory transport", () => {
     return { client, close: () => Promise.all([client.close(), server.close()]) };
   }
 
-  it("lists the eleven tools with JSON schemas and annotations", async () => {
+  it("lists the twelve tools with JSON schemas and annotations", async () => {
     const { client, close } = await connect(sdk());
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name).sort()).toEqual([ToolName.Fetch, ToolName.Grep, ToolName.Search, ToolName.Papers, ToolName.Shopping, ToolName.ShoppingItem, ToolName.CryptoMarket, ToolName.CryptoCoin, ToolName.StockQuote, ToolName.StockHistory, ToolName.StockFundamentals].sort());
+      expect(tools.map((t) => t.name).sort()).toEqual([ToolName.Fetch, ToolName.Grep, ToolName.Search, ToolName.Papers, ToolName.Shopping, ToolName.ShoppingItem, ToolName.CryptoMarket, ToolName.CryptoCoin, ToolName.StockQuote, ToolName.StockHistory, ToolName.StockFundamentals, ToolName.RealEstateFrProperty].sort());
       const fetchTool = tools.find((t) => t.name === ToolName.Fetch)!;
       expect(fetchTool.inputSchema.type).toBe("object");
       expect(fetchTool.inputSchema.required).toEqual(["url"]);

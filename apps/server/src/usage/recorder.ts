@@ -33,12 +33,10 @@ function argsOf(input: Input): Record<string, unknown> {
 
 /** What every row of one call shares. */
 function baseRow(tool: Operation, input: Input, ctx: { client: string; callId: string; started: number; transport?: CallContext["transport"] }) {
-  // crypto and stock calls name symbols, not a URL or a query: their symbols stand in for the query.
+  // crypto and stock calls name symbols, real estate ones an address: these stand in for the query.
   const symbols = Array.isArray(input["symbols"])
     ? input["symbols"].filter((s): s is string => typeof s === "string").join(",")
-    : typeof input["symbol"] === "string"
-      ? input["symbol"]
-      : undefined;
+    : [input["symbol"], input["address"]].find((v): v is string => typeof v === "string");
   input = input["url"] === undefined && input["query"] === undefined && symbols ? { ...input, query: symbols } : input;
   const searchType = SearchTypeSchema.safeParse(input["type"] ?? (tool === Operation.Search ? "web" : undefined));
   return {
@@ -119,7 +117,10 @@ function counting(limit: SpendLimit | undefined): SpendLimit & { spent: () => nu
   };
 }
 
-type Logged = Exclude<keyof McpyApi, "fetchBatch">;
+type Logged = Exclude<keyof McpyApi, "fetchBatch" | "realestate"> | "realestate.frProperty";
+
+/** The SDK function a logged name stands for. */
+const methodOf = (api: McpyApi, name: Logged) => (name === "realestate.frProperty" ? api.realestate.frProperty : api[name].bind(api)) as (input: unknown) => Promise<unknown>;
 
 const METHODS: Record<Logged, Operation> = {
   fetch: Operation.Fetch,
@@ -133,6 +134,7 @@ const METHODS: Record<Logged, Operation> = {
   stockQuote: Operation.StockQuote,
   stockHistory: Operation.StockHistory,
   stockFundamentals: Operation.StockFundamentals,
+  "realestate.frProperty": Operation.RealEstateFrProperty,
 };
 
 /**
@@ -148,7 +150,7 @@ export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string
     const ctx = { client: context.client, callId: crypto.randomUUID(), started, transport: context.transport };
     const args = input && typeof input === "object" && !Array.isArray(input) ? (input as Input) : {};
     try {
-      const result = (await (api[method] as (i: unknown) => Promise<unknown>)(input)) as Input;
+      const result = (await methodOf(api, method)(input)) as Input;
       const meta = result["meta"];
       if (meta && typeof meta === "object") (meta as Record<string, unknown>)["call_id"] = ctx.callId; // the caller can trace an answer back to its log rows
       writeRows(rowsFor(METHODS[method], args, { result, costUsd: spend.spent(), served }, ctx));
@@ -158,7 +160,8 @@ export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string
       throw error;
     }
   };
-  const api = Object.fromEntries(Object.keys(METHODS).map((m) => [m, call(m as Logged, write)])) as unknown as McpyApi;
+  const { "realestate.frProperty": frProperty, ...flat } = Object.fromEntries(Object.keys(METHODS).map((m) => [m, call(m as Logged, write)])) as Record<Logged, ReturnType<typeof call>>;
+  const api = { ...flat, realestate: { frProperty } } as unknown as McpyApi;
   api.fetchBatch = async (input) => {
     const rows: CallRow[] = [];
     const push = (r: CallRow[]) => void rows.push(...r);

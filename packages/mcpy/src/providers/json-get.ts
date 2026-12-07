@@ -1,4 +1,4 @@
-/** The JSON GET every stock source makes: status mapped to a failure, body checked with zod. */
+/** The JSON GET stock and real estate sources make: status mapped to a failure, body checked with zod. */
 
 import { z } from "zod";
 import { ErrorCode } from "../enums.js";
@@ -14,7 +14,7 @@ const STATUS_CODE: Readonly<Record<number, ErrorCode>> = {
 export interface StockGet {
   url: string;
   headers: Record<string, string>;
-  /** Statuses that mean "no such symbol" rather than a failure (Yahoo: 404). */
+  /** Statuses that mean "no such thing" (a symbol, a place) rather than a failure. */
   notFound?: readonly number[];
   /** Larger responses than the engine's cap need it said (a decade of daily bars). */
   maxBytes?: number;
@@ -25,11 +25,11 @@ export interface StockGet {
  * symbol is unknown. Any other HTTP error is a ProviderFailure carrying the
  * status (429 as rate_limited), and a body of the wrong shape is bad_response.
  */
-export async function getStockJson<S extends z.ZodType>(req: StockGet, schema: S, call: ProviderCall, source: string): Promise<z.infer<S> | undefined> {
+export async function getJson<S extends z.ZodType>(req: StockGet, schema: S, call: ProviderCall, source: string): Promise<z.infer<S> | undefined> {
   const context = req.maxBytes && req.maxBytes > call.context.maxBytes ? { ...call.context, maxBytes: req.maxBytes } : call.context;
   const { response, data } = await call.http.json({ url: req.url, headers: req.headers }, z.unknown(), context).catch((err: unknown) => {
     if (!(err instanceof ProviderFailure) || err.status === undefined) throw err;
-    // A non-JSON body on a not-found status is still "no such symbol"; on an error status
+    // A non-JSON body on a not-found status is still "no such thing"; on an error status
     // ("Too Many Requests" as text) it is that status's failure, not a generic one.
     if (req.notFound?.includes(err.status)) return { response: undefined, data: undefined };
     const code = STATUS_CODE[err.status];

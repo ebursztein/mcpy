@@ -47,6 +47,7 @@ describe("buildProviders", () => {
       listings: [],
       crypto: [],
       stocks: [{ id: ProviderId.AlphaVantage, reason: "missing_credentials" }],
+      realEstateFr: [],
     });
   });
 

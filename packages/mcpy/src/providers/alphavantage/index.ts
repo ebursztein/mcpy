@@ -8,7 +8,7 @@
 
 import { ErrorCode } from "../../enums.js";
 import { ProviderFailure } from "../../errors.js";
-import { getStockJson } from "../stock-http.js";
+import { getJson } from "../json-get.js";
 import { roundPrice, type FoundBar, type FoundQuote, type StockCapabilities, type StockProvider } from "../stock-types.js";
 import { ProviderId, type ProviderCall } from "../types.js";
 import { DailyResponseSchema, QuoteResponseSchema, type Notice } from "./schemas.js";
@@ -40,7 +40,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
   });
 
 async function quote(symbol: string, apiKey: string, call: ProviderCall): Promise<FoundQuote | undefined> {
-  const body = await getStockJson({ url: url("GLOBAL_QUOTE", symbol, apiKey), headers: { accept: "application/json" } }, QuoteResponseSchema, call, "Alpha Vantage");
+  const body = await getJson({ url: url("GLOBAL_QUOTE", symbol, apiKey), headers: { accept: "application/json" } }, QuoteResponseSchema, call, "Alpha Vantage");
   if (!body) return undefined;
   refuseNotice(body);
   const q = body["Global Quote"];
@@ -79,7 +79,7 @@ export function alphaVantage(options: { apiKey: string; costPerCall?: number; /*
       return found;
     },
     async history(req, call) {
-      const body = await getStockJson({ url: url("TIME_SERIES_DAILY", req.symbol, apiKey), headers: { accept: "application/json" } }, DailyResponseSchema, call, "Alpha Vantage");
+      const body = await getJson({ url: url("TIME_SERIES_DAILY", req.symbol, apiKey), headers: { accept: "application/json" } }, DailyResponseSchema, call, "Alpha Vantage");
       if (!body) return undefined;
       refuseNotice(body);
       const series = body["Time Series (Daily)"];

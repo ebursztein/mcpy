@@ -12,6 +12,7 @@ export const RestRoute = {
   StockQuote: "/v1/stocks/quote",
   StockHistory: "/v1/stocks/history",
   StockFundamentals: "/v1/stocks/fundamentals",
+  RealEstateFrProperty: "/v1/realestate/fr/property",
 } as const;
 export type RestRoute = (typeof RestRoute)[keyof typeof RestRoute];
 
@@ -28,5 +29,6 @@ export const ToolName = {
   StockQuote: "stock_quote",
   StockHistory: "stock_history",
   StockFundamentals: "stock_fundamentals",
+  RealEstateFrProperty: "realestate_fr_property",
 } as const;
 export type ToolName = (typeof ToolName)[keyof typeof ToolName];

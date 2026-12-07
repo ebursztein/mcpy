@@ -31,6 +31,8 @@ import {
 } from "./schemas-stocks.js";
 import { stockFundamentalsOp } from "./services/stocks/fundamentals.js";
 import { stockHistoryOp } from "./services/stocks/history.js";
+import { FrPropertyInputSchema, type RealEstateApi } from "./schemas-realestate-fr.js";
+import { frPropertyOp } from "./services/realestate/fr/property.js";
 import { stockQuoteOp } from "./services/stocks/quote.js";
 import type { CacheInspection } from "./cache/inspect.js";
 import { CacheReads } from "./cache/shared.js";
@@ -145,6 +147,10 @@ export class Mcpy implements McpyApi {
   stockFundamentals(input: StockFundamentalsInput): Promise<StockFundamentalsResult> {
     return this.run(Operation.StockFundamentals, StockFundamentalsInputSchema, input, (i, scope) => stockFundamentalsOp(this.engine, i, scope));
   }
+
+  readonly realestate: RealEstateApi = {
+    frProperty: (input) => this.run(Operation.RealEstateFrProperty, FrPropertyInputSchema, input, (i, scope) => frPropertyOp(this.engine, i, scope)),
+  };
 
   /**
    * Operators only: one cache entry by its full key (a log's `mcpy.cache.key`),

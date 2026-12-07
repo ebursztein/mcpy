@@ -28,6 +28,17 @@ export const ProviderId = {
   Nasdaq: "nasdaq",
   AlphaVantage: "alphavantage",
   Edgar: "edgar",
+  Ban: "ban",
+  Cadastre: "cadastre",
+  Bdnb: "bdnb",
+  Rnic: "rnic",
+  Ademe: "ademe",
+  Dvf: "dvf",
+  Georisques: "georisques",
+  Gpu: "gpu",
+  CarteLoyers: "carte_loyers",
+  RentCapsFr: "rent_caps_fr",
+  Bienici: "bienici",
 } as const;
 export const ProviderIdSchema = z.enum([
   ProviderId.Direct,
@@ -49,6 +60,17 @@ export const ProviderIdSchema = z.enum([
   ProviderId.Nasdaq,
   ProviderId.AlphaVantage,
   ProviderId.Edgar,
+  ProviderId.Ban,
+  ProviderId.Cadastre,
+  ProviderId.Bdnb,
+  ProviderId.Rnic,
+  ProviderId.Ademe,
+  ProviderId.Dvf,
+  ProviderId.Georisques,
+  ProviderId.Gpu,
+  ProviderId.CarteLoyers,
+  ProviderId.RentCapsFr,
+  ProviderId.Bienici,
 ]);
 export type ProviderId = z.infer<typeof ProviderIdSchema>;
 

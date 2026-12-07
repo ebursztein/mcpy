@@ -1,6 +1,6 @@
 # mcpy architecture
 
-mcpy gives agents web tools (fetch, grep, search), scholarly paper search, shopping, crypto market data and stock data through one SDK. The SDK
+mcpy gives agents web tools (fetch, grep, search), scholarly paper search, shopping, crypto market data, stock data and real estate through one SDK. The SDK
 hides which backend serves a request; the hosted server and the MCP endpoint
 are thin layers on top of it.
 
@@ -34,6 +34,13 @@ Rules, each enforced by tests where possible:
    with exported constants, never free strings.
 5. **Modules stay under 300 lines.** A test fails the build otherwise.
 6. **One folder per provider**: `providers/<name>/{index,schemas,...}.ts`.
+7. **Minimal tools, maximal quality.** A domain gets one tool per thing a caller
+   asks about, never one per source or data category. Each tool aggregates
+   every source that knows a field, reconciles them into one curated answer
+   (which value won and why, disagreements kept when they matter, derived
+   figures such as an estimate with its range and evidence) and answers the
+   question whole in one call. Adding a tool needs a reason no existing tool
+   can answer it.
 
 ## Cache
 
@@ -62,7 +69,7 @@ Everything mcpy keeps between calls goes through one small module, `src/cache/`:
     second per key.
 - **Spaces** (`spaces.ts`): the whole inventory of what is cached, one `CacheName` per kind
   (`page`, `pin`, `search`, `papers`, `listings`, `crypto:market`, `crypto:coin`,
-  `crypto:table`, `stock:quote`, `stock:history`, `stock:fundamentals`, `stock:directory`,
+  `crypto:table`, `stock:quote`, `stock:history`, `stock:fundamentals`, `stock:directory`, `realestate:fr:*` (one a part),
   `route`, `paid-failed`) with its version in `CACHE_VERSIONS`. A key is
   `v<version>:<name>:<id>`, so a key read off a log says what it holds. Bump a version when what
   a space stores changes shape or meaning: old entries are then never read again. Every space has
@@ -241,6 +248,42 @@ service: `services/stocks/`.
   share classes state the cover count per class, which the API leaves out).
 - **Bounds**: 25 symbols a quote call; 400 bars a history call, enforced on input by span (550
   days of day bars, 2,750 of week bars, 30 years of month bars); 10 fiscal years.
+
+## Real estate: one property, whole
+
+`realestate_fr_property` (`mcpy.realestate.frProperty`, `/v1/realestate/fr/property`). Contract:
+`schemas-realestate.ts` (what every country shares: basis, confidence, estimate, fact, coverage,
+hazards) and `schemas-realestate-fr.ts`; sources: `providers/realestate-fr-types.ts`; service:
+`services/realestate/` (shared) and `services/realestate/fr/`. Design and order of the other
+tools: `docs/realestate/PROPOSAL.md`.
+
+- **One answer**: the place is settled first (`place.ts`), then every part is asked at once
+  (`gather.ts`, `parts.ts`), each cached on its own terms (a building a month, deeds a week, an ad
+  an hour, whatever `max_age` allows) and failing alone into `coverage`. `empty` means every source
+  answered and had nothing; `unavailable` says nothing about the home.
+- **Precision decides what may be said**: `address` reads the building, its energy diagnoses and the
+  parcel's sales; `nearby` (a street, an ad's blurred disk up to 500 m) compares around a point but
+  never attributes a building; `town` gives market and rent levels only.
+- **Facts** (`subject.ts`): one value each by precedence (caller, energy diagnosis, listing...;
+  the building register first for the year), disagreements beyond tolerance kept as `conflicts`. A
+  flat's energy class is its own diagnosis, matched by area and floor, or none.
+- **Value** (`comparables.ts`, `price-index.ts`, `value.ts`): like-for-like deeds (DVF, by cadastral
+  section: fresher than the yearly files) in the nearest ring holding 12, brought to the latest
+  month with six-month medians of the town (the département when it sells under 40 in six months),
+  weighted median and middle 60%. Backtest of 2,592 sales after July 2025, each from earlier sales
+  only (2026-11-29): median error 10% in Paris 11, 13 to 18% for flats in five other places, 21 to
+  23% for houses; confidence `high` 8 to 18%, `low` 14 to 23%; 53 to 67% sold inside the range.
+  Condition is unknown to every register, which is most of what is left.
+- **Rent** (`rent.ts`, `rent-cap.ts`): current ads and the ministry's indicator blended by how many
+  ads there are; the cap is the order in force for the zone, era and rooms. Caps exclude charges and
+  ads include them: they are compared only when ads state both.
+- **Law is dated** (`rules.ts`): every rule carries its source and `verified_on`; a pending bill is
+  described, never applied. Re-read the sources before editing. As of 2026-11-29: rent control to
+  2028-11-24 (law 2026-1072), energy rental ban in force with a repeal voted at first reading.
+- **Not covered**: sales in Alsace-Moselle and Mayotte (not in DVF); ads on other portals; Grenoble's
+  rent zones have no published outline, so its cap is given only where one zone covers the town.
+- **Licences**: rent caps come from Loyer Conforme's compilation (ODbL: attribute it when
+  redistributing); BAN, DVF, DPE, RNIC, Géorisques and the carte des loyers are Licence Ouverte.
 
 ## Reliability
 

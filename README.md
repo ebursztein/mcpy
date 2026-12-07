@@ -1,6 +1,6 @@
 # mcpy
 
-Web, paper, shopping, crypto and stock tools for AI agents, as:
+Web, paper, shopping, crypto, stock and real estate tools for AI agents, as:
 
 - **an SDK** on npm: [`mcpy`](packages/mcpy), usable from any TypeScript project
 - **a hosted server** on Cloudflare Workers: [`apps/server`](apps/server), exposing the
@@ -37,6 +37,7 @@ which tool to use when, errors, and safety rules.
 | `stock_quote` | `GET\|POST /v1/stocks/quote` | Latest price of up to 25 stocks, ETFs, funds, indices or currencies, on most exchanges (crypto: `crypto_coin`, `crypto_market`) |
 | `stock_history` | `GET\|POST /v1/stocks/history` | One symbol's daily, weekly or monthly bars, with dividends and splits |
 | `stock_fundamentals` | `GET\|POST /v1/stocks/fundamentals` | A US-listed company's fiscal years from its annual reports, latest balance sheet and shares outstanding |
+| `realestate_fr_property` | `GET\|POST /v1/realestate/fr/property` | Everything about one home in France: facts, value with comparables, rent and legal cap, risks, planning, rules |
 
 ### Parameters
 
@@ -49,6 +50,7 @@ which tool to use when, errors, and safety rules.
 | stock_quote | `symbols` (e.g. `AAPL`, `BRK-B`, `^GSPC`, `SAP.DE`, `EURUSD=X`; a crypto pair such as `BTC-USD` is refused with `invalid_input` pointing to the crypto tools; a bare coin symbol a listed instrument also uses, such as `BTC` (an ETF), is answered with a `warning`), `max_age` (default 60) |
 | stock_history | `symbol`, `from`, `to` (YYYY-MM-DD; default the last 30 days), `interval` (`day`\|`week`\|`month`), `max_age`; at most 400 bars a call |
 | stock_fundamentals | `symbol`, `years` (1-10, default 5), `max_age` (default a day) |
+| realestate_fr_property | `address`, or a listing `url` (bienici.com, pap.fr, seloger.com), or `lat` and `lon`; `property_type` (`apartment`\|`house`), `area_m2`, `rooms`, `floor`, `asking_price_eur` sharpen it; `max_age` (default a day) |
 
 - `user_agent`: `default` (honest mcpy agent), `chrome`, `safari`, `firefox`, `mobile`, `googlebot`.
 - `type`: `web`, `news`, `images`, `videos`, `shopping`, `jobs`, `places`.
@@ -182,6 +184,7 @@ Pushover itself.
 | `PAPER_PROVIDERS` | `openalex,arxiv,pubmed,semantic_scholar` | Paper index order |
 | `CRYPTO_PROVIDERS` | `coinmetrics,kaspa,dash,mempool,coingecko,miningpoolstats` | Crypto sources, merged field by field |
 | `STOCK_PROVIDERS` | `yahoo,nasdaq,alphavantage,edgar` | Stock sources: quotes and history go down the list for the symbols earlier ones did not know; fundamentals come from filings |
+| `REALESTATE_FR_PROVIDERS` | `ban,cadastre,bdnb,rnic,ademe,dvf,georisques,gpu,carte_loyers,rent_caps_fr,bienici` | French real estate sources, all keyless; each answers its own part, and a part left out is reported in `coverage` |
 | `LISTING_PROVIDERS` | `serpent` | Marketplace listing APIs, used only when no page source could fetch a shopping site's search page (today: the eBay sites) |
 | `ATTEMPT_TIMEOUT_MS` / `DEADLINE_MS` | `20000` / `60000` | Per attempt / per call |
 | `RETRIES` | `2` | Retries per upstream request |

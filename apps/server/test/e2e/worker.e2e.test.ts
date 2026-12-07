@@ -14,7 +14,7 @@
  */
 
 import { fileURLToPath } from "node:url";
-import { CacheStatus, CryptoCoinResultSchema, CryptoMarketResultSchema, ErrorBodySchema, StockHistoryResultSchema, StockQuoteResultSchema, ErrorCode, FetchResultSchema, GrepResultSchema, PaperSearchResultSchema, RestRoute, ToolName } from "mcpy";
+import { CacheStatus, CryptoCoinResultSchema, CryptoMarketResultSchema, ErrorBodySchema, StockHistoryResultSchema, StockQuoteResultSchema, ErrorCode, FetchResultSchema, FrPropertyResultSchema, GrepResultSchema, PaperSearchResultSchema, RestRoute, ToolName } from "mcpy";
 import { ProviderId } from "mcpy/providers";
 import { unstable_startWorker } from "wrangler";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -126,6 +126,17 @@ describe("crypto from a real Worker (free public sources)", () => {
   });
 });
 
+describe("real estate from a real Worker (free public sources)", () => {
+  it("answers a French flat whole, at no cost", async () => {
+    const { response, text } = await post(RestRoute.RealEstateFrProperty, { address: "13 rue de l'Arsenal 75004 Paris", property_type: "apartment", area_m2: 57.9, rooms: 3 });
+    expect(response.status, text).toBe(200);
+    const r = FrPropertyResultSchema.parse(JSON.parse(text));
+    expect(r.place.citycode).toBe("75104");
+    expect(r.value.price_per_m2!.value).toBeGreaterThan(5_000);
+    expect(r.meta.cost_usd ?? 0).toBe(0);
+  });
+});
+
 describe("stocks from a real Worker (free public sources)", () => {
   it("quotes stocks and an index, and reads a month of bars, at no cost", async () => {
     const quote = await post(RestRoute.StockQuote, { symbols: ["AAPL", "BRK-B", "^GSPC"] });
@@ -233,13 +244,13 @@ describe("MCP against elie.net", () => {
 
   const INIT = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "mcpy-e2e", version: "0.0.0" } };
 
-  it("initializes and lists exactly the eleven mcpy tools plus usage and usage_log", async () => {
+  it("initializes and lists exactly the twelve mcpy tools plus usage and usage_log", async () => {
     const init = await rpc("initialize", INIT);
     expect(init.response.status).toBe(200);
     expect(init.message.result?.serverInfo).toMatchObject({ name: "mcpy" });
     const list = await rpc("tools/list", {});
     const names = ((list.message.result?.tools ?? []) as { name: string }[]).map((t) => t.name).sort();
-    expect(names).toEqual([ToolName.Fetch, ToolName.Grep, ToolName.Search, ToolName.Papers, ToolName.Shopping, ToolName.ShoppingItem, ToolName.CryptoMarket, ToolName.CryptoCoin, ToolName.StockQuote, ToolName.StockHistory, ToolName.StockFundamentals, "usage", "usage_log"].sort());
+    expect(names).toEqual([ToolName.Fetch, ToolName.Grep, ToolName.Search, ToolName.Papers, ToolName.Shopping, ToolName.ShoppingItem, ToolName.CryptoMarket, ToolName.CryptoCoin, ToolName.StockQuote, ToolName.StockHistory, ToolName.StockFundamentals, ToolName.RealEstateFrProperty, "usage", "usage_log"].sort());
   });
 
   it("accepts the key as ?key= on /mcp", async () => {

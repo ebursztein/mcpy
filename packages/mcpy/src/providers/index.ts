@@ -56,6 +56,20 @@ export { alphaVantage, ALPHAVANTAGE_CAPABILITIES } from "./alphavantage/index.js
 export { edgar, EDGAR_CAPABILITIES, EDGAR_USER_AGENT, type EdgarOptions } from "./edgar/index.js";
 export { localDay, roundPrice, type FiledFact, type FoundBar, type FoundFundamentals, type FoundHistory, type FoundQuote, type FundamentalMeasure, type StockCapabilities, type StockHistoryRequest, type StockProvider } from "./stock-types.js";
 
+// French real estate.
+export { ademe } from "./ademe/index.js";
+export { ban } from "./ban/index.js";
+export { bdnb } from "./bdnb/index.js";
+export { bienici } from "./bienici/index.js";
+export { cadastre } from "./cadastre/index.js";
+export { carteLoyers } from "./carte-loyers/index.js";
+export { dvf } from "./dvf/index.js";
+export { georisques } from "./georisques/index.js";
+export { gpu } from "./gpu/index.js";
+export { rentCapsFr } from "./rent-caps-fr/index.js";
+export { rnic } from "./rnic/index.js";
+export type { RealEstateFrPart, RealEstateFrProvider } from "./realestate-fr-types.js";
+
 // Paper indexes.
 export { openAlex, OPENALEX_CAPABILITIES, type OpenAlexOptions } from "./openalex/index.js";
 export { arxiv, ARXIV_CAPABILITIES, type ArxivOptions } from "./arxiv/index.js";

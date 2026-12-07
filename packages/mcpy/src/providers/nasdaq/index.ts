@@ -10,7 +10,7 @@
 
 import { UserAgentProfile } from "../../enums.js";
 import { InstrumentType } from "../../schemas-stocks.js";
-import { getStockJson, pooled } from "../stock-http.js";
+import { getJson, pooled } from "../json-get.js";
 import { roundPrice, type FoundBar, type FoundQuote, type StockCapabilities, type StockProvider } from "../stock-types.js";
 import { ProviderId, type ProviderCall } from "../types.js";
 import { HistoryResponseSchema, InfoResponseSchema, type InfoData } from "./schemas.js";
@@ -62,7 +62,7 @@ const headers = (call: ProviderCall) => ({ accept: "application/json", "user-age
 async function info(symbol: string, call: ProviderCall): Promise<{ data: InfoData; assetClass: AssetClass } | undefined> {
   for (const assetClass of [AssetClass.Stocks, AssetClass.Etf]) {
     const url = `${NASDAQ_API}/${encodeURIComponent(symbol)}/info?assetclass=${assetClass}`;
-    const body = await getStockJson({ url, headers: headers(call) }, InfoResponseSchema, call, "Nasdaq");
+    const body = await getJson({ url, headers: headers(call) }, InfoResponseSchema, call, "Nasdaq");
     if (body?.data) return { data: body.data, assetClass };
   }
   return undefined;
@@ -115,7 +115,7 @@ export function nasdaq(options: { costPerCall?: number } = {}): StockProvider {
       const known = theirs ? await info(theirs, call) : undefined;
       if (!theirs || !known) return undefined;
       const url = `${NASDAQ_API}/${encodeURIComponent(theirs)}/historical?assetclass=${known.assetClass}&fromdate=${req.from}&todate=${req.to}&limit=9999`;
-      const body = await getStockJson({ url, headers: headers(call) }, HistoryResponseSchema, call, "Nasdaq");
+      const body = await getJson({ url, headers: headers(call) }, HistoryResponseSchema, call, "Nasdaq");
       const bars = (body?.data?.tradesTable?.rows ?? []).flatMap((row): FoundBar[] => {
         const date = usDay(row.date);
         const close = figure(row.close);

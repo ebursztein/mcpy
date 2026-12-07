@@ -128,7 +128,7 @@ export function fixtureJson<T = unknown>(name: string): T {
   return JSON.parse(fixture(name)) as T;
 }
 
-export const PROVIDER_IDS = ["direct", "cloudflare_browser", "firecrawl", "brightdata", "serpent", "yahoo", "nasdaq", "alphavantage", "edgar"];
+export const PROVIDER_IDS = ["direct", "cloudflare_browser", "firecrawl", "brightdata", "serpent", "yahoo", "nasdaq", "alphavantage", "edgar", "bdnb", "rnic", "ademe", "dvf", "georisques", "carte_loyers", "rent_caps_fr"];
 
 /** True when serialized output mentions any built-in provider id. */
 export function mentionsProvider(value: unknown): boolean {

@@ -117,6 +117,8 @@ export const EnvSchema = z.object({
   CRYPTO_PROVIDERS: csv(ProviderIdSchema, [ProviderId.CoinMetrics, ProviderId.Kaspa, ProviderId.Dash, ProviderId.Mempool, ProviderId.CoinGecko, ProviderId.MiningPoolStats]),
   /** Stock sources, asked in order: a later one only for what earlier ones did not answer (quotes and history), or alone (fundamentals). */
   STOCK_PROVIDERS: csv(ProviderIdSchema, [ProviderId.Yahoo, ProviderId.Nasdaq, ProviderId.AlphaVantage, ProviderId.Edgar]),
+  /** French real estate sources: each answers its own part of a property (place, deeds, energy, risks, rents, ads...). */
+  REALESTATE_FR_PROVIDERS: csv(ProviderIdSchema, [ProviderId.Ban, ProviderId.Cadastre, ProviderId.Bdnb, ProviderId.Rnic, ProviderId.Ademe, ProviderId.Dvf, ProviderId.Georisques, ProviderId.Gpu, ProviderId.CarteLoyers, ProviderId.RentCapsFr, ProviderId.Bienici]),
 
   // Limits
   ATTEMPT_TIMEOUT_MS: intVar(1_000, 300_000, 20_000),

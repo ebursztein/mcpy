@@ -9,7 +9,7 @@
 
 import { UserAgentProfile } from "../../enums.js";
 import { InstrumentType } from "../../schemas-stocks.js";
-import { getStockJson, pooled, positive } from "../stock-http.js";
+import { getJson, pooled, positive } from "../json-get.js";
 import { localDay, roundPrice, type FoundBar, type FoundHistory, type FoundQuote, type StockCapabilities, type StockProvider } from "../stock-types.js";
 import { ProviderId, type ProviderCall } from "../types.js";
 import { ChartResponseSchema, type ChartResult } from "./schemas.js";
@@ -41,7 +41,7 @@ export const historyUrl = (symbol: string, from: string, to: string) =>
 const headers = (call: ProviderCall) => ({ accept: "application/json", "user-agent": call.userAgent(UserAgentProfile.Default) });
 
 async function chart(url: string, call: ProviderCall): Promise<ChartResult | undefined> {
-  const body = await getStockJson({ url, headers: headers(call), notFound: [404], maxBytes: MAX_CHART_BYTES }, ChartResponseSchema, call, "Yahoo");
+  const body = await getJson({ url, headers: headers(call), notFound: [404], maxBytes: MAX_CHART_BYTES }, ChartResponseSchema, call, "Yahoo");
   return body?.chart.result?.[0];
 }
 

@@ -211,6 +211,7 @@ describe("admin", () => {
       listings: [],
       crypto: [ProviderId.CoinMetrics, ProviderId.Kaspa, ProviderId.Dash, ProviderId.Mempool, ProviderId.CoinGecko, ProviderId.MiningPoolStats],
       stocks: [ProviderId.Yahoo, ProviderId.Nasdaq, ProviderId.Edgar],
+      realEstateFr: [ProviderId.Ban, ProviderId.Cadastre, ProviderId.Bdnb, ProviderId.Rnic, ProviderId.Ademe, ProviderId.Dvf, ProviderId.Georisques, ProviderId.Gpu, ProviderId.CarteLoyers, ProviderId.RentCapsFr, ProviderId.Bienici],
       skipped: {
         pages: [],
         search: [{ id: ProviderId.Firecrawl, reason: SkipReason.MissingCredentials }],
@@ -218,6 +219,7 @@ describe("admin", () => {
         listings: [{ id: ProviderId.Serpent, reason: SkipReason.MissingCredentials }],
         crypto: [],
         stocks: [{ id: ProviderId.AlphaVantage, reason: SkipReason.MissingCredentials }],
+        realEstateFr: [],
       },
     });
   });

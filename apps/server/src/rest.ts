@@ -39,6 +39,8 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
 export const errorResponse = (err: McpyError, headers: Record<string, string> = {}) => json(err.toJSON(), err.httpStatus, headers);
 
 const NUMERIC = new Set(["limit", "days", "years", "offset", "max_chars", "max_age", "context", "max_matches", "max_results", "page", "year_from", "year_to"]);
+/** Numbers that may be negative or have decimals: positions, areas, prices. */
+const DECIMAL = new Set(["lat", "lon", "area_m2", "asking_price_eur", "rooms", "floor"]);
 const BOOLEAN = new Set(["literal", "open_access", "paid_only", "errors_only", "cache_hits_only"]);
 const LIST = new Set(["sites", "exclude_sites", "symbols"]);
 
@@ -51,6 +53,7 @@ function fromQuery(params: URLSearchParams): Record<string, unknown> {
   for (const [k, v] of params) {
     if (k === "key") continue; // credentials, not input
     if (NUMERIC.has(k) && /^\d+$/.test(v)) out[k] = Number(v);
+    else if (DECIMAL.has(k) && /^-?\d+(\.\d+)?$/.test(v)) out[k] = Number(v);
     else if (BOOLEAN.has(k) && (v === "true" || v === "false")) out[k] = v === "true";
     else if (LIST.has(k)) out[k] = v.split(",").map((s) => s.trim()).filter(Boolean);
     else out[k] = v;
@@ -79,6 +82,7 @@ const OPERATIONS: Record<RestRoute, (api: McpyApi, input: unknown) => Promise<un
   [RestRoute.StockQuote]: (api, input) => api.stockQuote(input as never),
   [RestRoute.StockHistory]: (api, input) => api.stockHistory(input as never),
   [RestRoute.StockFundamentals]: (api, input) => api.stockFundamentals(input as never),
+  [RestRoute.RealEstateFrProperty]: (api, input) => api.realestate.frProperty(input as never),
 };
 
 /** What a REST call is served with besides the SDK. */
@@ -119,6 +123,7 @@ export async function handleRest(request: Request, url: URL, api: McpyApi, clien
       listings: providers.listings.map((p) => p.id),
       crypto: providers.crypto.map((p) => p.id),
       stocks: providers.stocks.map((p) => p.id),
+      realEstateFr: providers.realEstateFr.map((p) => p.id),
       skipped: providers.skipped,
     });
   }

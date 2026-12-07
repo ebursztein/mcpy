@@ -1,6 +1,17 @@
 import {
+  ademe,
   alphaVantage,
   arxiv,
+  ban,
+  bdnb,
+  bienici,
+  cadastre,
+  carteLoyers,
+  dvf,
+  georisques,
+  gpu,
+  rentCapsFr,
+  rnic,
   edgar,
   nasdaq,
   openAlex,
@@ -28,6 +39,7 @@ import {
   type ListingProvider,
   type PageProvider,
   type SearchProvider,
+  type RealEstateFrProvider,
   type StockProvider,
 } from "mcpy/providers";
 import { bindingRenderer, type BrowserBindingLike } from "./browser.js";
@@ -53,7 +65,8 @@ export interface ProviderSetup {
   listings: ListingProvider[];
   crypto: CryptoProvider[];
   stocks: StockProvider[];
-  skipped: { pages: Skipped[]; search: Skipped[]; papers: Skipped[]; listings: Skipped[]; crypto: Skipped[]; stocks: Skipped[] };
+  realEstateFr: RealEstateFrProvider[];
+  skipped: { pages: Skipped[]; search: Skipped[]; papers: Skipped[]; listings: Skipped[]; crypto: Skipped[]; stocks: Skipped[]; realEstateFr: Skipped[] };
 }
 
 /** A provider, or null when its credentials are missing. */
@@ -112,6 +125,21 @@ const STOCK_BUILDERS: Builders<StockProvider> = {
   [ProviderId.Edgar]: (e) => edgar({ userAgent: e.SEC_USER_AGENT }),
 };
 
+/** All keyless. */
+const REALESTATE_FR_BUILDERS: Builders<RealEstateFrProvider> = {
+  [ProviderId.Ban]: () => ban(),
+  [ProviderId.Cadastre]: () => cadastre(),
+  [ProviderId.Bdnb]: () => bdnb(),
+  [ProviderId.Rnic]: () => rnic(),
+  [ProviderId.Ademe]: () => ademe(),
+  [ProviderId.Dvf]: () => dvf(),
+  [ProviderId.Georisques]: () => georisques(),
+  [ProviderId.Gpu]: () => gpu(),
+  [ProviderId.CarteLoyers]: () => carteLoyers(),
+  [ProviderId.RentCapsFr]: () => rentCapsFr(),
+  [ProviderId.Bienici]: () => bienici(),
+};
+
 const firecrawlOptions = (e: ServerEnv, apiKey: string) => ({ apiKey, apiUrl: e.FIRECRAWL_API_URL, usdPerCredit: e.FIRECRAWL_USD_PER_CREDIT });
 
 function resolve<P>(order: ProviderId[], builders: Builders<P>, env: ServerEnv, bindings: ProviderBindings): { chain: P[]; skipped: Skipped[] } {
@@ -135,6 +163,7 @@ export function buildProviders(env: ServerEnv, bindings: ProviderBindings = {}):
   const listings = resolve(env.LISTING_PROVIDERS, LISTING_BUILDERS, env, bindings);
   const crypto = resolve(env.CRYPTO_PROVIDERS, CRYPTO_BUILDERS, env, bindings);
   const stocks = resolve(env.STOCK_PROVIDERS, STOCK_BUILDERS, env, bindings);
+  const realEstateFr = resolve(env.REALESTATE_FR_PROVIDERS, REALESTATE_FR_BUILDERS, env, bindings);
   return {
     pages: pages.chain,
     search: search.chain,
@@ -142,6 +171,7 @@ export function buildProviders(env: ServerEnv, bindings: ProviderBindings = {}):
     listings: listings.chain,
     crypto: crypto.chain,
     stocks: stocks.chain,
-    skipped: { pages: pages.skipped, search: search.skipped, papers: papers.skipped, listings: listings.skipped, crypto: crypto.skipped, stocks: stocks.skipped },
+    realEstateFr: realEstateFr.chain,
+    skipped: { pages: pages.skipped, search: search.skipped, papers: papers.skipped, listings: listings.skipped, crypto: crypto.skipped, stocks: stocks.skipped, realEstateFr: realEstateFr.skipped },
   };
 }

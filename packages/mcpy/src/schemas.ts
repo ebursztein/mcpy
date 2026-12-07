@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { FetchBatchInput, FetchBatchResult } from "./schemas-batch.js";
 import type { PaperSearchInput, PaperSearchResult } from "./schemas-papers.js";
 import type { CryptoCoinInput, CryptoCoinResult, CryptoMarketInput, CryptoMarketResult } from "./schemas-crypto.js";
+import type { RealEstateApi } from "./schemas-realestate-fr.js";
 import type { StockFundamentalsInput, StockFundamentalsResult, StockHistoryInput, StockHistoryResult, StockQuoteInput, StockQuoteResult } from "./schemas-stocks.js";
 import type { ShoppingItemInput, ShoppingItemResult, ShoppingSearchInput, ShoppingSearchResult } from "./services/shopping/schema.js";
 import {
@@ -254,6 +255,8 @@ export interface McpyApi {
   stockHistory(input: StockHistoryInput): Promise<StockHistoryResult>;
   /** stock_fundamentals: a US-listed company's filed fiscal years. */
   stockFundamentals(input: StockFundamentalsInput): Promise<StockFundamentalsResult>;
+  /** The real estate tools, by country. */
+  readonly realestate: RealEstateApi;
   /** fetch_batch: many fetches in one call, each answered on its own. */
   fetchBatch(input: FetchBatchInput): Promise<FetchBatchResult>;
 }

@@ -58,7 +58,7 @@ describe("layering", () => {
 
   it("each built-in provider lives in its own folder with an index", () => {
     const dirs = readdirSync(join(SDK_SRC, "providers")).filter((d) => statSync(join(SDK_SRC, "providers", d)).isDirectory());
-    expect(dirs.sort()).toEqual(["alphavantage", "arxiv", "brightdata", "cloudflare-browser", "coingecko", "coinmetrics", "dash", "direct", "edgar", "firecrawl", "kaspa", "mempool", "miningpoolstats", "nasdaq", "openalex", "pubmed", "semantic-scholar", "serpent", "yahoo"]);
+    expect(dirs.sort()).toEqual(["ademe", "alphavantage", "arxiv", "ban", "bdnb", "bienici", "brightdata", "cadastre", "carte-loyers", "cloudflare-browser", "coingecko", "coinmetrics", "dash", "direct", "dvf", "edgar", "firecrawl", "georisques", "gpu", "kaspa", "mempool", "miningpoolstats", "nasdaq", "openalex", "pubmed", "rent-caps-fr", "rnic", "semantic-scholar", "serpent", "yahoo"]);
     for (const d of dirs) expect(statSync(join(SDK_SRC, "providers", d, "index.ts")).isFile()).toBe(true);
   });
 

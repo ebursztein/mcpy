@@ -35,6 +35,7 @@ import {
   type CryptoMarketInput,
   type CryptoMarketResult,
 } from "./schemas-crypto.js";
+import { FrPropertyInputSchema, FrPropertyResultSchema, type RealEstateApi } from "./schemas-realestate-fr.js";
 import {
   StockFundamentalsInputSchema,
   StockFundamentalsResultSchema,
@@ -127,6 +128,10 @@ export class McpyClient implements McpyApi {
   stockFundamentals(input: StockFundamentalsInput): Promise<StockFundamentalsResult> {
     return this.post(RestRoute.StockFundamentals, StockFundamentalsInputSchema, StockFundamentalsResultSchema, input);
   }
+
+  readonly realestate: RealEstateApi = {
+    frProperty: (input) => this.post(RestRoute.RealEstateFrProperty, FrPropertyInputSchema, FrPropertyResultSchema, input),
+  };
 
   private async post<I extends z.ZodType, O extends z.ZodType>(route: RestRoute, inSchema: I, outSchema: O, input: unknown): Promise<z.infer<O>> {
     // Fail fast locally with the same validation the server applies.
