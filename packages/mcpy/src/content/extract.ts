@@ -13,11 +13,14 @@
  * runs; pages without them convert exactly as before.
  */
 
+import { hasChallengeMarkup } from "./challenge.js";
 import { htmlToMarkdown as mdream } from "mdream";
 
 export interface Extracted {
   title?: string;
   markdown: string;
+  /** The HTML was a bot challenge that conversion erased. */
+  challenged?: boolean;
 }
 
 /**
@@ -56,7 +59,10 @@ export function htmlToMarkdown(html: string, url: string): Extracted {
   const mainWords = wordCount(main);
   if (mainWords >= MIN_MAIN_WORDS) return { title, markdown: main };
   const full = convert(html, url, false);
-  return { title, markdown: wordCount(full) > mainWords ? full : main };
+  const markdown = wordCount(full) > mainWords ? full : main;
+  // A challenge made of scripts leaves no text to judge. Only an empty result looks back at the
+  // HTML: ordinary pages carry Cloudflare's script too, and must not be escalated for it.
+  return { title, markdown, ...(!markdown && hasChallengeMarkup(html) && { challenged: true }) };
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };

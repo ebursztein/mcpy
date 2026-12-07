@@ -1,3 +1,4 @@
+import { hasChallengeMarkup } from "../content/challenge.js";
 import { AttemptOutcome, ContentKind } from "../enums.js";
 import type { FetchedPage } from "../providers/types.js";
 
@@ -71,25 +72,6 @@ const CHALLENGE_TITLES = [
   /^shieldsquare captcha$/i,
 ];
 
-/**
- * Structural markers (script names, challenge endpoints) that only appear on
- * challenge pages. Checked only on small pages, so an article that mentions
- * them cannot trigger a paid fallback.
- */
-const CHALLENGE_MARKUP = [
-  /\bcf-chl-|\/cdn-cgi\/challenge-platform\/|\bcf_chl_opt\b/,
-  /_Incapsula_Resource/,
-  /captcha-delivery\.com/,
-  /\bpx-captcha\b/,
-  // AWS WAF challenge page (HTTP 202 with a token script; Jofogas, 2026-11-22): its own
-  // globals, not the SDK name that ordinary pages using the WAF also load.
-  /\bawsWafCookieDomainList\b|\bgokuProps\s*=/,
-  // Reblaze's challenge script path, and Radware ShieldSquare's validation host.
-  /["'/]rbzns[_a-z]*\.js|\/rbzns\//i,
-  /\bvalidate\.perfdrive\.com\b/,
-];
-const MARKUP_SCAN_LIMIT = 30_000;
-
 /** Challenge wording; counted only on tiny pages, where it is the whole message. */
 const CHALLENGE_WORDING = [
   /\benable javascript and cookies to continue\b/i,
@@ -119,7 +101,7 @@ function landedOnWall(page: FetchedPage): boolean {
 export function isChallenge(page: FetchedPage): boolean {
   if (landedOnWall(page)) return true;
   if (page.title && CHALLENGE_TITLES.some((re) => re.test(page.title!.trim()))) return true;
-  if (page.content.length <= MARKUP_SCAN_LIMIT && CHALLENGE_MARKUP.some((re) => re.test(page.content))) return true;
+  if (page.challenged || hasChallengeMarkup(page.content)) return true;
   return page.content.length <= WORDING_SCAN_LIMIT && CHALLENGE_WORDING.some((re) => re.test(page.content));
 }
 

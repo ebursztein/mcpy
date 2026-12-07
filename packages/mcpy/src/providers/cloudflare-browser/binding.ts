@@ -92,8 +92,8 @@ export function cloudflareBrowserBinding(options: CloudflareBrowserBindingOption
       if (req.format === PageFormat.Html) {
         return { ...base, title: page.title || htmlTitle(page.html), content: page.html, format: PageFormat.Html };
       }
-      const { title, markdown } = htmlToMarkdown(page.html, base.finalUrl);
-      return { ...base, title: page.title || title, content: markdown, format: PageFormat.Markdown };
+      const { title, markdown, challenged } = htmlToMarkdown(page.html, base.finalUrl);
+      return { ...base, title: page.title || title, content: markdown, format: PageFormat.Markdown, challenged };
     },
   };
 }

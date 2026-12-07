@@ -96,6 +96,8 @@ export interface FetchedPage {
   /** In the requested format. */
   content: string;
   format: PageFormat;
+  /** The raw page was a bot challenge that its conversion to markdown erased (scripts only). */
+  challenged?: boolean;
 }
 
 /** A search as the engine hands it to a provider (already validated). */

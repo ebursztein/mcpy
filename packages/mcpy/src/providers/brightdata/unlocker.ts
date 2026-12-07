@@ -42,8 +42,8 @@ export function brightData(options: BrightDataOptions): PageProvider {
       if (req.format === PageFormat.Html || !/html/i.test(contentType)) {
         return { ...base, title: htmlTitle(body), content: body, format: req.format };
       }
-      const { title, markdown } = htmlToMarkdown(body, req.url);
-      return { ...base, title, content: markdown, format: PageFormat.Markdown };
+      const { title, markdown, challenged } = htmlToMarkdown(body, req.url);
+      return { ...base, title, content: markdown, format: PageFormat.Markdown, challenged };
     },
   };
 }

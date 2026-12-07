@@ -26,8 +26,8 @@ function toPage(req: PageRequest, res: HttpResponse): FetchedPage {
   const base = { url: req.url, finalUrl: res.url, status: res.status, contentType, kind: contentKindOf(contentType) };
   if (isHtml(contentType)) {
     if (req.format === PageFormat.Html) return { ...base, title: htmlTitle(res.text), content: res.text, format: PageFormat.Html };
-    const { title, markdown } = htmlToMarkdown(res.text, res.url);
-    return { ...base, title, content: markdown, format: PageFormat.Markdown };
+    const { title, markdown, challenged } = htmlToMarkdown(res.text, res.url);
+    return { ...base, title, content: markdown, format: PageFormat.Markdown, challenged };
   }
   if (isMarkdown(contentType)) {
     const { title, body } = splitFrontmatter(res.text);
