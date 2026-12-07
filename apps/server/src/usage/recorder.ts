@@ -3,11 +3,12 @@
  * log rows from its input and its result (or error). The cost is what the
  * call's paid attempts counted against the cap, failed calls included, read
  * through a spend limit that wraps the client's own; the backend that served
- * it comes from the SDK's onServed hook. Rows are handed to
+ * it comes from the SDK's onServed hook. A signed-in person's per-call fee is
+ * taken before the call and logged apart from that cost. Rows are handed to
  * `write` after the call; recording never changes or delays the answer.
  */
 
-import { CacheStatus, CacheStatusSchema, Operation, runFetchBatch, SearchTypeSchema, toMcpyError, type CallContext, type Mcpy, type McpyApi, type SpendLimit } from "mcpy";
+import { CacheStatus, CacheStatusSchema, ErrorCode, McpyError, Operation, runFetchBatch, SearchTypeSchema, toMcpyError, type CallContext, type Mcpy, type McpyApi, type SpendLimit } from "mcpy";
 import { CallStatus, CallStatusSchema, type CallStatus as Status, MAX_ARGS_CHARS, MAX_ERROR_DETAIL_CHARS, MAX_QUERY_CHARS, UNLOGGED_ARGS, type CallRow } from "./schema.js";
 
 type Input = Record<string, unknown>;
@@ -133,6 +134,26 @@ function counting(limit: SpendLimit | undefined): SpendLimit & { spent: () => nu
   };
 }
 
+/**
+ * Count the per-call fee before the call runs; a budget it no longer fits in refuses the call, so a
+ * person past their budget gets nothing, cache and free sources included. A budget that cannot
+ * answer lets the call run unbilled: the fee pays for infrastructure, it does not guard it.
+ */
+async function chargeFee(limit: SpendLimit | undefined, usd: number | undefined): Promise<number> {
+  if (!usd || !limit || !("take" in limit)) return 0;
+  let taken: boolean;
+  try {
+    taken = await limit.take(usd);
+  } catch {
+    return 0;
+  }
+  if (!taken) throw new McpyError(ErrorCode.BudgetExceeded, "today's budget is used up: calls resume at 00:00 UTC");
+  return usd;
+}
+
+/** The fee goes on a call's first row, as a shared cost does. */
+const withFee = (rows: CallRow[], fee: number): CallRow[] => (fee > 0 ? rows.map((r, i) => (i === 0 ? { ...r, fee_usd: fee } : r)) : rows);
+
 type Logged = Exclude<keyof McpyApi, "fetchBatch">;
 
 const METHODS: Record<Logged, Operation> = {
@@ -161,7 +182,7 @@ const METHODS: Record<Logged, Operation> = {
  * caller that hangs up cancels its request, and without it a paid attempt
  * already counted against the budget would never reach the log.
  */
-export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string; keyLabel?: string | undefined }, write: (rows: CallRow[]) => void): McpyApi {
+export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string; keyLabel?: string | undefined; callFeeUsd?: number }, write: (rows: CallRow[]) => void): McpyApi {
   const kept = <T>(work: Promise<T>): Promise<T> => {
     context.defer?.(work.catch(() => undefined));
     return work;
@@ -171,18 +192,20 @@ export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string
     const started = Date.now();
     const spend = counting(context.spendLimit);
     let served: { provider: string; parts?: Record<string, string> } | undefined;
-    const { keyLabel, ...sdkContext } = context;
+    const { keyLabel, callFeeUsd, ...sdkContext } = context;
     const api = mcpy.with({ ...sdkContext, ...extra, spendLimit: spend, onServed: (s) => void (served = s) });
     const ctx = { client: context.client, ...(keyLabel ? { keyLabel } : {}), callId: crypto.randomUUID(), started, transport: context.transport };
     const args = input && typeof input === "object" && !Array.isArray(input) ? (input as Input) : {};
+    let fee = 0;
     try {
+      fee = await chargeFee(context.spendLimit, callFeeUsd);
       const result = (await (api[method] as (i: unknown) => Promise<unknown>)(input)) as Input;
       const meta = result["meta"];
       if (meta && typeof meta === "object") (meta as Record<string, unknown>)["call_id"] = ctx.callId; // the caller can trace an answer back to its log rows
-      writeRows(rowsFor(METHODS[method], args, { result, costUsd: spend.spent(), served }, ctx));
+      writeRows(withFee(rowsFor(METHODS[method], args, { result, costUsd: spend.spent(), served }, ctx), fee));
       return result;
     } catch (error) {
-      writeRows(rowsFor(METHODS[method], args, { error, costUsd: spend.spent() }, ctx));
+      writeRows(withFee(rowsFor(METHODS[method], args, { error, costUsd: spend.spent() }, ctx), fee));
       throw error;
     }
   };

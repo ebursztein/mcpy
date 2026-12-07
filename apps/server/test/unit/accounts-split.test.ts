@@ -38,7 +38,7 @@ interface PersonView {
 }
 
 async function setUp(vars: Record<string, unknown> = {}) {
-  const env = siteEnv({ MCPY_CLIENTS: `elie:${ELIE}:admin,deepmine:${MINE}`, DAILY_BUDGET_USD: "1", CLIENT_DAILY_BUDGETS_USD: "deepmine:0.06", FIRECRAWL_API_KEY: "fc", FIRECRAWL_USD_PER_CREDIT: String(COST / 2), ...vars });
+  const env = siteEnv({ MCPY_CLIENTS: `elie:${ELIE}:admin,deepmine:${MINE}`, DAILY_BUDGET_USD: "1", CLIENT_DAILY_BUDGETS_USD: "deepmine:0.06", FIRECRAWL_API_KEY: "fc", FIRECRAWL_USD_PER_CREDIT: String(COST / 2), PERSON_CALL_FEE_USD: "0", ...vars });
   const owner = await signedIn(env, OWNER);
   await owner.json("/api/site/admin/server-keys/move", { body: {} });
   const keys = (await owner.json<{ keys: Key[] }>("/api/site/keys")).body.keys;

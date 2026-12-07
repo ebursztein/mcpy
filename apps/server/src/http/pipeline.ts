@@ -167,7 +167,7 @@ export const withSdk: Middleware = async (c, next) => {
   c.set(
     "api",
     usageLog
-      ? recordingApi(mcpy, { ...context, keyLabel: client.label }, (rows) =>
+      ? recordingApi(mcpy, { ...context, keyLabel: client.label, ...(person && env.BUDGET && !client.person?.ownsServer ? { callFeeUsd: config.PERSON_CALL_FEE_USD } : {}) }, (rows) =>
           ctx.waitUntil(writeRows(usageLog, rows).catch((err: unknown) => telemetry.log(LogLevel.Error, "usage log write failed", { [Attr.Reason]: err instanceof Error ? err.message : String(err) }, span.context))),
         )
       : mcpy.with(context),

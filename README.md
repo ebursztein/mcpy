@@ -211,6 +211,7 @@ Pushover itself.
 | `SITE_URL`, `AUTH_SECRET` (secret) | - | Turn the website on, with the `ACCOUNTS` database ([docs/SELF-SERVICE.md](docs/SELF-SERVICE.md), which also lists the sign-in credentials) |
 | `ADMIN_ACCOUNTS` | - | Signed-in admins, as `provider:account-id` |
 | `PERSON_DAILY_BUDGET_USD` / `SIGNED_IN_DAILY_BUDGET_USD` | `0.25` / `5` | Estimated USD a day for a signed-in person, and for all of them on that default together |
+| `PERSON_CALL_FEE_USD` | `0.00001` | Taken from a signed-in person's budget for every call, cache hits included (admins pay none; `0`: off) |
 | `PAGE_PROVIDERS` | `direct,cloudflare_browser,firecrawl,brightdata` | Page fallback order |
 | `SEARCH_PROVIDERS` | `serpent,firecrawl,brightdata` | Search fallback order (cheapest first) |
 | `PAPER_PROVIDERS` | `openalex,arxiv,pubmed,semantic_scholar` | Paper index order |

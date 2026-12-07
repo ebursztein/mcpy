@@ -39,6 +39,7 @@ const SCHEMA = [
 const ADDED_COLUMNS: readonly [name: string, type: string][] = [
   ["error_detail", "TEXT"],
   ["key_label", "TEXT"],
+  ["fee_usd", "REAL NOT NULL DEFAULT 0"],
 ];
 
 export function migrate(sql: SqlLike): void {
@@ -62,10 +63,10 @@ export function insertRows(sql: SqlLike, rows: readonly CallRow[], now = Date.no
   addToRollups(sql, parsed);
   for (const r of parsed) {
     sql.exec(
-      `INSERT INTO calls (time, client, key_label, call_id, tool, query, domain, store, search_type, args, transport, backend_id, status, error, error_detail, cache, cache_hit, attempts, duration_ms, cost_usd, results)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO calls (time, client, key_label, call_id, tool, query, domain, store, search_type, args, transport, backend_id, status, error, error_detail, cache, cache_hit, attempts, duration_ms, cost_usd, fee_usd, results)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       Date.parse(r.time), r.client, nul(r.key_label), r.call_id, r.tool, nul(r.query), nul(r.domain), nul(r.store), nul(r.search_type), JSON.stringify(r.args), nul(r.transport),
-      backendId(sql, r.backend), r.status, nul(r.error), nul(r.error_detail), nul(r.cache), r.cache_hit ? 1 : 0, nul(r.attempts), r.duration_ms, r.cost_usd, nul(r.results),
+      backendId(sql, r.backend), r.status, nul(r.error), nul(r.error_detail), nul(r.cache), r.cache_hit ? 1 : 0, nul(r.attempts), r.duration_ms, r.cost_usd, r.fee_usd ?? 0, nul(r.results),
     );
   }
   sql.exec("DELETE FROM calls WHERE time < ?", now - RETENTION_DAYS * DAY_MS);
@@ -85,6 +86,7 @@ const GROUP_COLUMNS = `COUNT(DISTINCT call_id) AS calls,
   COUNT(DISTINCT CASE WHEN cache_hit = 1 THEN call_id END) AS cache_hits,
   SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END) AS errors,
   ROUND(COALESCE(SUM(cost_usd), 0), 6) AS cost_usd,
+  ROUND(COALESCE(SUM(fee_usd), 0), 6) AS fee_usd,
   CAST(COALESCE(AVG(duration_ms), 0) AS INTEGER) AS avg_ms`;
 
 const toGroup = (r: Record<string, unknown>): Group => ({
@@ -94,6 +96,7 @@ const toGroup = (r: Record<string, unknown>): Group => ({
   cache_hits: Number(r["cache_hits"] ?? 0),
   errors: Number(r["errors"] ?? 0),
   cost_usd: Number(r["cost_usd"] ?? 0),
+  fee_usd: Number(r["fee_usd"] ?? 0),
   avg_ms: Number(r["avg_ms"] ?? 0),
 });
 
@@ -175,6 +178,7 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
     ...opt("attempts"),
     duration_ms: r["duration_ms"],
     cost_usd: r["cost_usd"],
+    ...(Number(r["fee_usd"] ?? 0) > 0 ? { fee_usd: r["fee_usd"] } : {}),
     ...opt("results"),
   });
 }
