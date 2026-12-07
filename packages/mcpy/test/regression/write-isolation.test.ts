@@ -64,8 +64,8 @@ describe("a write's cached answer is its client's alone", () => {
     const a = await alice.fetchBatch({ requests: [same(method)] });
     const b = await bob.fetchBatch({ requests: [same(method), same(method)] });
     const content = (r: (typeof b.results)[number]) => ("result" in r ? r.result.content : r.error.code);
-    // Bob's first is sent; his second may be his own first's answer (he passed max_age), never Alice's.
-    expect(b.results[0]).toMatchObject({ result: { meta: { cache: CacheStatus.Miss } } });
+    // One of Bob's is sent (they run at once: either may be first); the other may be its answer (he passed max_age), never Alice's.
+    expect(b.results.map((r) => "result" in r && r.result.meta.cache)).toContain(CacheStatus.Miss);
     for (const r of b.results) expect(content(r)).not.toBe(content(a.results[0]!));
   });
 
