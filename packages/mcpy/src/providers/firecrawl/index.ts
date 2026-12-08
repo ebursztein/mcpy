@@ -2,6 +2,7 @@ import { contentKindOf } from "../../content/kind.js";
 import { ErrorCode, PageFormat, Recency, SearchType, UserAgentProfile } from "../../enums.js";
 import { ProviderFailure } from "../../errors.js";
 import { HttpMethod, type HttpResponse } from "../../http/client.js";
+import { isHtml } from "../../http/url.js";
 import { forwardedUserAgent, ProviderId, type PageProvider, type PageRequest, type ProviderCall, type SearchCapabilities, type SearchProvider } from "../types.js";
 import { ScrapeResponseSchema, SearchResponseSchema } from "./schemas.js";
 
@@ -61,6 +62,17 @@ function check(response: HttpResponse, body: { success: boolean; error?: string;
   }
 }
 
+/**
+ * Firecrawl's markdown of a body that is not HTML (JSON, plain text) is that
+ * body in one fenced code block; the body as the server sent it is what a
+ * direct fetch returns, so that is what callers get from here too.
+ */
+function unfenced(markdown: string, contentType: string | undefined): string {
+  if (!contentType || isHtml(contentType)) return markdown;
+  const fenced = /^```[\w+-]*\n([\s\S]*?)\n```\s*$/.exec(markdown.trim());
+  return fenced ? fenced[1]! : markdown;
+}
+
 /** Firecrawl v2 scrape. */
 export function firecrawl(options: FirecrawlOptions): PageProvider {
   const usdPerCredit = options.usdPerCredit ?? FIRECRAWL_HOBBY_USD_PER_CREDIT;
@@ -104,7 +116,7 @@ export function firecrawl(options: FirecrawlOptions): PageProvider {
         contentType: meta.contentType ?? "text/html",
         kind: contentKindOf(meta.contentType ?? "text/html"),
         title: title || undefined,
-        content: (html ? page.rawHtml : page.markdown) ?? "",
+        content: html ? (page.rawHtml ?? "") : unfenced(page.markdown ?? "", meta.contentType),
         format: req.format,
       };
     },
