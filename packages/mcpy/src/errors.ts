@@ -47,6 +47,7 @@ export class ProviderFailure extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
+    /** The HTTP status the source itself answered, never one it relays from a target: quota alerts read it as the account's. */
     readonly status?: number,
   ) {
     super(message);
