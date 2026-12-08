@@ -1,7 +1,6 @@
-import { ErrorCode, UserAgentProfile } from "../../enums.js";
-import { ProviderFailure } from "../../errors.js";
-import type { CryptoCapabilities, CryptoProvider, FoundCoinDay, HistoryRequest } from "../crypto-types.js";
+import type { CryptoCapabilities, CryptoProvider, FoundCoinDay, FoundLiveCoin, HistoryRequest, SnapshotRequest } from "../crypto-types.js";
 import { ProviderId, type ProviderCall } from "../types.js";
+import { readJson, readLive } from "./live.js";
 import { AdjustmentsResponseSchema, type Adjustment } from "./schemas.js";
 
 export interface MempoolOptions {
@@ -29,7 +28,7 @@ export const EXPLORERS: Readonly<Record<string, string>> = {
  */
 export const adjustmentsUrl = (symbol: string) => `${EXPLORERS[symbol]}/api/v1/mining/difficulty-adjustments/all`;
 
-export const MEMPOOL_CAPABILITIES: CryptoCapabilities = { totals: false, live: false, history: true };
+export const MEMPOOL_CAPABILITIES: CryptoCapabilities = { totals: false, live: true, history: true };
 
 const DAY_SECONDS = 86_400;
 const dayStart = (day: string) => Date.parse(`${day}T00:00:00Z`) / 1000;
@@ -54,37 +53,43 @@ export function daysFromAdjustments(symbol: string, adjustments: Adjustment[], f
   return days;
 }
 
-async function fetchAdjustments(symbol: string, call: ProviderCall, timeoutMs: number): Promise<Adjustment[]> {
-  const signal = AbortSignal.any([call.context.signal, AbortSignal.timeout(timeoutMs)]);
-  const headers = { "User-Agent": call.userAgent(UserAgentProfile.Default) };
-  const { response, data } = await call.http.json({ url: adjustmentsUrl(symbol), headers }, AdjustmentsResponseSchema, { ...call.context, signal });
-  if (response.status >= 400) throw new ProviderFailure(ErrorCode.UpstreamFailed, `HTTP ${response.status}`, response.status);
-  return data;
+const fetchAdjustments = (symbol: string, call: ProviderCall, timeoutMs: number): Promise<Adjustment[]> =>
+  readJson(adjustmentsUrl(symbol), AdjustmentsResponseSchema, call, timeoutMs);
+
+/** The explorers' coins among those asked (both when the call names none). */
+const explorerCoins = (symbols: string[] | undefined) =>
+  [...new Set((symbols ?? Object.keys(EXPLORERS)).map((s) => s.toUpperCase()))].filter((s) => s in EXPLORERS);
+
+/** Each explorer's answers in turn: what came back, or the first failure when nothing did. */
+async function settled<T>(symbols: string[], read: (symbol: string) => Promise<T[]>): Promise<T[]> {
+  const lists = await Promise.allSettled(symbols.map(read));
+  const found = lists.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
+  const failed = lists.find((l): l is PromiseRejectedResult => l.status === "rejected");
+  // Nothing from any explorer is the source's failure, for the chain to record.
+  if (!found.length && failed) throw failed.reason;
+  return found;
 }
 
 /**
- * mempool.space's open API and its Litecoin instance (no key): the difficulty at each complete
- * day's last block for BTC and LTC, read off the coin's retarget history (a new difficulty every
- * 2,016 blocks). Nothing else: prices and the network's work come from the other sources. An
- * explorer that fails or stalls costs only its own coin's difficulty; the other coin's days stand.
+ * mempool.space's open API and its Litecoin instance (no key), for BTC and LTC only: the network
+ * now (hashrate, difficulty, block time; live.ts), and the difficulty at each complete day's last
+ * block, read off the coin's retarget history (a new difficulty every 2,016 blocks). Prices come
+ * from the other sources. An explorer that fails or stalls costs only its own coin's figures.
  */
 export function mempool(options: MempoolOptions = {}): CryptoProvider {
   return {
     id: ProviderId.Mempool,
     costPerCall: options.costPerCall ?? 0,
     capabilities: MEMPOOL_CAPABILITIES,
-    async history(req: HistoryRequest, call) {
-      const symbols = [...new Set(req.symbols.map((s) => s.toUpperCase()))].filter((s) => s in EXPLORERS);
+    symbols: Object.keys(EXPLORERS),
+    async snapshot(req: SnapshotRequest, call) {
       const timeoutMs = options.readTimeoutMs ?? READ_TIMEOUT_MS;
-      const lists = await Promise.allSettled(symbols.map((s) => fetchAdjustments(s, call, timeoutMs)));
-      const failed = lists.find((l): l is PromiseRejectedResult => l.status === "rejected");
-      const days = symbols.flatMap((s, n) => {
-        const list = lists[n];
-        return list.status === "fulfilled" ? daysFromAdjustments(s, list.value, req.from, req.to) : [];
-      });
-      // Nothing from any explorer is the source's failure, for the chain to record.
-      if (!days.length && failed) throw failed.reason;
-      return days;
+      const coins = await settled<FoundLiveCoin>(explorerCoins(req.symbols), async (s) => [await readLive(s, EXPLORERS[s], call, timeoutMs)]);
+      return { coins };
+    },
+    async history(req: HistoryRequest, call) {
+      const timeoutMs = options.readTimeoutMs ?? READ_TIMEOUT_MS;
+      return settled(explorerCoins(req.symbols), async (s) => daysFromAdjustments(s, await fetchAdjustments(s, call, timeoutMs), req.from, req.to));
     },
   };
 }

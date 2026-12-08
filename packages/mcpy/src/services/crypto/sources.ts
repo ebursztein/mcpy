@@ -27,10 +27,20 @@ export const noSources = (what: string) => new McpyError(ErrorCode.NoProviders, 
 const escalateEmpty = (empty: boolean): Judgement =>
   empty ? { outcome: AttemptOutcome.Escalate, reason: "no coins", salvageable: true } : { outcome: AttemptOutcome.Ok };
 
-/** Run every source at once, tagging each answer with its source. */
-function askAll<T>(engine: Engine, providers: CryptoProvider[], run: (p: CryptoProvider) => Promise<ChainResult<T>>): Promise<ChainResult<Tagged<T>[]>> {
+/** Whether a source can know any of these coins (every source can when no coin is named). */
+const knowsAny = (p: CryptoProvider, symbols: string[] | undefined) =>
+  !p.symbols || !symbols || symbols.some((s) => p.symbols!.includes(s.toUpperCase()));
+
+/**
+ * Run every source that can know the coins asked at once, tagging each answer with its source.
+ * A source that knows none of them is not asked: its empty answer would only be a wasted
+ * request and a failed attempt in the log. When none can, all are asked, so the call still
+ * answers as it would have (without those coins).
+ */
+function askAll<T>(engine: Engine, providers: CryptoProvider[], symbols: string[] | undefined, run: (p: CryptoProvider) => Promise<ChainResult<T>>): Promise<ChainResult<Tagged<T>[]>> {
+  const knowing = providers.filter((p) => knowsAny(p, symbols));
   const tagged = (p: CryptoProvider) => run(p).then((r) => ({ ...r, value: { provider: p.id, value: r.value } }));
-  return fanOut(providers, tagged, (answers) => answers, engine.limits.thoroughGraceMs);
+  return fanOut(knowing.length ? knowing : providers, tagged, (answers) => answers, engine.limits.thoroughGraceMs);
 }
 
 /** A coin as a source saw it, as cached: its symbol and time checked, every figure kept. */
@@ -63,7 +73,7 @@ export function askSnapshots(
   scope: CallScope,
   maxAgeSeconds: number,
 ): Promise<ChainResult<Tagged<CryptoSnapshot>[]>> {
-  return askAll(engine, providers, (p) =>
+  return askAll(engine, providers, req.symbols, (p) =>
     p.table
       ? fromTable(engine, p, req, deadlineAt, scope, maxAgeSeconds)
       : engine.chain([p], (q, call) => q.snapshot!(req, call), (s) => escalateEmpty(s.coins.length === 0 && !s.totals), deadlineAt, scope),
@@ -72,5 +82,5 @@ export function askSnapshots(
 
 /** Every history source's days, tagged. */
 export function askHistories(engine: Engine, providers: CryptoProvider[], req: HistoryRequest, deadlineAt: number, scope: CallScope): Promise<ChainResult<Tagged<FoundCoinDay[]>[]>> {
-  return askAll(engine, providers, (p) => engine.chain([p], (q, call) => q.history!(req, call), (days) => escalateEmpty(days.length === 0), deadlineAt, scope));
+  return askAll(engine, providers, req.symbols, (p) => engine.chain([p], (q, call) => q.history!(req, call), (days) => escalateEmpty(days.length === 0), deadlineAt, scope));
 }

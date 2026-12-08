@@ -52,6 +52,17 @@ export const MiningHardware = miningHardware.values;
 export const MiningHardwareSchema = miningHardware.schema;
 export type MiningHardware = z.infer<typeof MiningHardwareSchema>;
 
+/** A network figure a mined coin's live row should have; listed in `unavailable` when no source could give it now. */
+const networkFigure = enumOf({
+  NetworkHashrate: "network_hashrate_hs",
+  Difficulty: "difficulty",
+  BlockTime: "block_time_s",
+  Hashprice: "hashprice_usd_per_hs_day",
+} as const);
+export const NetworkFigure = networkFigure.values;
+export const NetworkFigureSchema = networkFigure.schema;
+export type NetworkFigure = z.infer<typeof NetworkFigureSchema>;
+
 const usd = z.number().finite().nonnegative();
 const amount = z.number().finite().nonnegative();
 const symbol = z
@@ -142,6 +153,13 @@ const FIGURES = {
         "where no source states those coins (ZEC, DASH), they are what miners received per block on the latest complete day × 86,400 ÷ block_time_s; " +
         "a complete day: price_usd × (miner_subsidy_coins + miner_fees_coins) ÷ network_hashrate_hs, fees left out only for coins no source states them for (KAS, DASH). " +
         "Per hashrate_unit: multiply by quoted_hashrate_unit_hs for the quoted unit (BTC: USD per TH/s a day).",
+    ),
+  unavailable: z
+    .array(NetworkFigureSchema)
+    .optional()
+    .describe(
+      "Now only, for coins whose miners' share is known: the network figures no source could give right now (a source down, or behind the chain and refused). " +
+        "Missing, never zero or a quiet network; absent when nothing is missing",
     ),
 };
 

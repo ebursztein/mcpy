@@ -8,10 +8,10 @@ import { z } from "zod";
 import { cacheSpace, CacheName, requiredFields } from "../../cache/spaces.js";
 import type { CallScope, Engine, Served } from "../../engine/engine.js";
 import type { FoundLiveCoin, FoundTotals } from "../../providers/crypto-types.js";
-import { cryptoMaxAgeOf, CryptoMarketResultSchema, HashrateUnit, MIN_CRYPTO_MAX_AGE_SECONDS, upperSymbols, type CryptoMarketQuery, type CryptoMarketResult, type MarketCoin } from "../../schemas-crypto.js";
+import { cryptoMaxAgeOf, CryptoMarketResultSchema, HashrateUnit, MIN_CRYPTO_MAX_AGE_SECONDS, NetworkFigure, upperSymbols, type CryptoMarketQuery, type CryptoMarketResult, type MarketCoin } from "../../schemas-crypto.js";
 import { blockIssuance, coinsAtBlockTime, lacksIssuance } from "./issuance.js";
 import { mergeSnapshots } from "./merge.js";
-import { coinRule, hashprice, minerIssued } from "./rules.js";
+import { coinRule, hashprice, knowsMiners, minerIssued } from "./rules.js";
 import { askSnapshots, FoundLiveCoinSchema, noSources, sourcesFor } from "./sources.js";
 
 export interface MarketAnswer {
@@ -76,13 +76,24 @@ export function coinFacts(symbol: string, c: FoundLiveCoin | undefined, name?: s
 }
 
 /**
+ * The network figures a mined coin's live row lacks, in their schema order; undefined when it has
+ * them all or is not one mcpy knows the miners of (for those, absence is normal). Listed so a
+ * source being down reads as missing data, never as a quiet network (2026-12-08).
+ */
+export function unavailableOf(symbol: string, figures: Partial<Record<NetworkFigure, number>>): NetworkFigure[] | undefined {
+  if (!knowsMiners(symbol)) return undefined;
+  const missing = Object.values(NetworkFigure).filter((f) => figures[f] === undefined);
+  return missing.length ? missing : undefined;
+}
+
+/**
  * A coin's figures now: a market row's and a live day's, field for field. Hashprice takes the
  * miners' share of the issuance the sources state, else what miners received per block lately ×
  * blocks a day at the live block time.
  */
 export function nowFigures(c: FoundLiveCoin, minerPerBlock?: number) {
   const minerCoins = c.issued24hCoins !== undefined ? minerIssued(c.symbol, c.issued24hCoins) : coinsAtBlockTime(minerPerBlock, c.blockTimeS);
-  return compact({
+  const figures = compact({
     price_usd: c.priceUsd,
     price_change_24h_pct: c.priceChange24hPct,
     price_change_7d_pct: c.priceChange7dPct,
@@ -107,6 +118,7 @@ export function nowFigures(c: FoundLiveCoin, minerPerBlock?: number) {
     issued_24h_coins: c.issued24hCoins,
     hashprice_usd_per_hs_day: hashprice(c.priceUsd, minerCoins, c.networkHashrateHs),
   });
+  return compact({ ...figures, unavailable: unavailableOf(c.symbol, figures) });
 }
 
 /** A merged live coin as a market row. */

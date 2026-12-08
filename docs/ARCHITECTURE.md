@@ -209,9 +209,16 @@ by day. Contract: `schemas-crypto.ts`; sources: `providers/crypto-types.ts`; ser
   links to, so the homepage is read first; its whole table is kept 5 minutes and shared by every
   call), Kaspa's public API for KAS's complete days (15-minute hashrate samples, averaged per day;
   the subsidy read off coinbases), Dash Core Group's Insight explorer for DASH's coinbase payout
-  per block, mempool.space (BTC) and litecoinspace.org (LTC) for a complete day's difficulty at its
-  last block (each coin's whole retarget history, one call: the last retarget timed before the next
-  UTC midnight). `CRYPTO_PROVIDERS` default: `coinmetrics,kaspa,dash,mempool,coingecko,miningpoolstats`. mempool.space now and then leaves a Worker's request unanswered, so its reads give up after 4 s and a stalled explorer costs only its own coin's difficulty.
+  per block, mempool.space (BTC) and litecoinspace.org (LTC) for the network now (hashrate,
+  difficulty, block time: the second live source beside miningpoolstats, whose outage on
+  2026-12-08 left every coin without them) and a complete day's difficulty at its last block (each
+  coin's whole retarget history, one call: the last retarget timed before the next UTC midnight).
+  An explorer whose newest daily hashrate is older than yesterday has stopped following the chain
+  and is refused: mcpy never serves a stale network figure. A source that knows only some coins
+  (`CryptoProvider.symbols`) is not asked about others. `CRYPTO_PROVIDERS` default: `coinmetrics,kaspa,dash,mempool,coingecko,miningpoolstats`. mempool.space now and then leaves a Worker's request unanswered, so its reads give up after 4 s and a stalled explorer costs only its own coin's figures.
+- **Missing figures**: a live row of a coin whose miners mcpy knows lists, under `unavailable`,
+  each network figure (hashrate, difficulty, block time, hashprice) no source could give now, so a
+  source being down reads as missing data, never as zero or a quiet network.
 - **Merge**: every capable source is asked at once, each through its own chain; answers are
   merged field by field, the first source in configured order with a value winning. One source
   failing never fails the call while another answered.

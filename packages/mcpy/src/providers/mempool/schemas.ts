@@ -9,3 +9,20 @@ export const AdjustmentSchema = z.tuple([z.number().int().nonnegative(), z.numbe
 export type Adjustment = z.infer<typeof AdjustmentSchema>;
 
 export const AdjustmentsResponseSchema = z.array(AdjustmentSchema);
+
+/**
+ * /api/v1/mining/hashrate/3d (verified live 2026-12-08 on both explorers): the network's current
+ * hashrate and difficulty, and its average hashrate on each of the last days, newest last, each
+ * stamped with its day's start (Unix seconds). The newest day shows how far the explorer has indexed.
+ */
+export const HashrateResponseSchema = z.object({
+  hashrates: z.array(z.object({ timestamp: z.number().int().positive(), avgHashrate: z.number().finite() })),
+  currentHashrate: z.number().finite().positive(),
+  currentDifficulty: z.number().finite().positive(),
+});
+export type HashrateResponse = z.infer<typeof HashrateResponseSchema>;
+
+/** /api/v1/difficulty-adjustment: timeAvg is the average block time of the current retarget period, in ms. */
+export const DifficultyAdjustmentSchema = z.object({
+  timeAvg: z.number().finite().positive(),
+});

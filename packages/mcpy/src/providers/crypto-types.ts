@@ -148,6 +148,8 @@ export interface CryptoProvider {
   readonly id: string;
   readonly costPerCall: number;
   readonly capabilities: CryptoCapabilities;
+  /** The only coins this source knows (upper case); unset: any. It is not asked about a call naming none of them. */
+  readonly symbols?: readonly string[];
   readonly circuitBreaker?: boolean;
   readonly attemptTimeoutMs?: number;
   /** With `live` or `totals`. Coins the source does not know are left out, never an error. */
