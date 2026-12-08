@@ -6,6 +6,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import { advertised, ErrorCode, invalidInput, McpyError } from "mcpy";
+import { openOutput } from "mcpy/mcp";
 import { z } from "zod";
 import { secondsUntilReset, spendingReport, spentToday, type BudgetNamespaceLike, type BudgetStub } from "../budget.js";
 import { ClientRole, isPersonName, mayUse, UsageTool, type Client } from "../clients.js";
@@ -167,7 +168,7 @@ export function registerUsageTools(server: McpServer, caller: Client, deps: Usag
         description:
           "Your mcpy usage over the last days: calls, paid calls, cache hit rate, errors, cost and time taken, by tool, domain, store, search type and day, plus today's spend against your daily cap. Use it to see what costs money.",
         inputSchema: advertised(UsageInputSchema),
-        outputSchema: UsageResultSchema,
+        outputSchema: openOutput(UsageResultSchema),
         annotations: OWN_DATA,
       },
       async (input) => usageSummary(caller, input, deps).then((r) => ok(r, renderUsage(r)), fail),
@@ -180,7 +181,7 @@ export function registerUsageTools(server: McpServer, caller: Client, deps: Usag
         description:
           "Your latest mcpy calls, newest first, one row per call (per store for shopping_search and shopping_cards): tool, query (URL or search text), args, domain, store, status, cost, cache hit, attempts and time taken. Filter by tool, domain, store, search_type, query text, paid_only, errors_only or cache_hits_only.",
         inputSchema: advertised(UsageLogInputSchema),
-        outputSchema: UsageLogResultSchema,
+        outputSchema: openOutput(UsageLogResultSchema),
         annotations: OWN_DATA,
       },
       async (input) => usageLogFor(caller, input, deps).then((r) => ok(r, renderUsageLog(r)), fail),

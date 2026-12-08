@@ -29,6 +29,7 @@ import { PaperSearchInputSchema, PaperSearchResultSchema, type PaperSearchResult
 import { registerShoppingTools } from "./mcp-shopping.js";
 
 export { listingLine, renderShopping, renderShoppingItem, renderSimilar } from "./mcp-shopping.js";
+export { openOutput } from "./api/output.js";
 
 type ToolResult = {
   content: { type: "text"; text: string }[];

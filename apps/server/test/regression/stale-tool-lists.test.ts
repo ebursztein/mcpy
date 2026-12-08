@@ -5,6 +5,8 @@
 //   could not come;
 // - the usage log named the key but not the program calling, so nobody could see
 //   which client was the stale one.
+// 2026-12-08: output schemas said additionalProperties: false, so any output field
+// added since a client's last tool list failed its calls ("The tool failed internally").
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UsageTool } from "../../src/usage/api.js";
 import { callingApp } from "../../src/usage/recorder.js";
@@ -26,6 +28,15 @@ describe("stale tool lists", () => {
     const capabilities = (message.result as { capabilities: { tools?: { listChanged?: boolean } } }).capabilities;
     expect(capabilities.tools).toBeDefined();
     expect(capabilities.tools?.listChanged).not.toBe(true);
+  });
+
+  it("lists output schemas that let fields be added, the server's own tools included", async () => {
+    const env = makeEnv({ BUDGET: budgetNamespace(), USAGE: usageNamespace() });
+    const { message } = await rpc("tools/list", {}, { env });
+    const tools = (message.result as { tools: { name: string; outputSchema?: unknown }[] }).tools;
+    expect(tools.map((t) => t.name)).toContain(UsageTool.Log);
+    const closed = tools.filter((t) => JSON.stringify(t.outputSchema ?? {}).includes('"additionalProperties":false')).map((t) => t.name);
+    expect(closed).toEqual([]);
   });
 
   it("logs the calling program from its User-Agent", async () => {
