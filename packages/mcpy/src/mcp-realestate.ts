@@ -1,6 +1,7 @@
 /** The real estate MCP tools: mounted by registerMcpyTools, rendered here. */
 
 import type { McpServer } from "@modelcontextprotocol/server";
+import { openOutput } from "./api/output.js";
 import { advertised } from "./api/input.js";
 import { ToolName } from "./api/routes.js";
 import { toMcpyError } from "./errors.js";
@@ -60,7 +61,7 @@ export function registerRealEstateTools(server: McpServer, api: McpyApi, allowed
       description:
         "Everything about one home in France, in one call: facts (area, year, energy class, with conflicts between sources), what it would sell for (one estimate with its range and the comparable recorded sales), past sales, market rent with any legal cap and the gross yield, risks, planning, and the rules that apply (energy rental ban, rent control, audits). Give an address, a listing url (bienici.com, pap.fr, seloger.com) or lat and lon; add area_m2, rooms, floor and property_type when known: they sharpen everything. Coverage says what is missing and what to pass. Figures, not advice.",
       inputSchema: advertised(FrPropertyInputSchema),
-      outputSchema: FrPropertyResultSchema,
+      outputSchema: openOutput(FrPropertyResultSchema),
       annotations: READ_ONLY,
     },
     async (input) =>

@@ -1,6 +1,7 @@
 /** The stock MCP tools (stock_quote, stock_history, stock_fundamentals): mounted by registerMcpyTools, rendered here. */
 
 import type { McpServer } from "@modelcontextprotocol/server";
+import { openOutput } from "./api/output.js";
 import { advertised } from "./api/input.js";
 import { ToolName } from "./api/routes.js";
 import { toMcpyError } from "./errors.js";
@@ -80,7 +81,7 @@ export function registerStockTools(server: McpServer, api: McpyApi, allowed: Rea
         description:
           `Latest price of up to ${MAX_QUOTE_SYMBOLS} stocks, ETFs, funds, indices (^GSPC) or currencies (EURUSD=X); not crypto (crypto_coin, crypto_market): price, change since the previous close, day range, volume and 52-week range. Most exchanges (SAP.DE, 7203.T). Answers are at most max_age seconds old (default 60).`,
         inputSchema: advertised(StockQuoteInputSchema),
-        outputSchema: StockQuoteResultSchema,
+        outputSchema: openOutput(StockQuoteResultSchema),
         annotations: READ_ONLY,
       },
       async (input) => api.stockQuote(input).then(answer(renderStockQuote), fail),
@@ -92,7 +93,7 @@ export function registerStockTools(server: McpServer, api: McpyApi, allowed: Rea
         title: "Stock History",
         description: `One symbol's price history: open, high, low, close, adjusted close and volume per day, week or month, with dividends and splits. from/to are YYYY-MM-DD (default the last 30 days); at most ${MAX_HISTORY_BARS} bars a call, so use week or month bars for long ranges.`,
         inputSchema: advertised(StockHistoryInputSchema),
-        outputSchema: StockHistoryResultSchema,
+        outputSchema: openOutput(StockHistoryResultSchema),
         annotations: READ_ONLY,
       },
       async (input) => api.stockHistory(input).then(answer(renderStockHistory), fail),
@@ -105,7 +106,7 @@ export function registerStockTools(server: McpServer, api: McpyApi, allowed: Rea
         description:
           "A US-listed company's fundamentals from its annual and quarterly reports (10-K, 10-Q): per fiscal year revenue, gross profit, operating income, net income, diluted EPS, operating cash flow, capex, free cash flow and the year-end balance sheet; plus the latest balance sheet and shares outstanding. In USD.",
         inputSchema: advertised(StockFundamentalsInputSchema),
-        outputSchema: StockFundamentalsResultSchema,
+        outputSchema: openOutput(StockFundamentalsResultSchema),
         annotations: READ_ONLY,
       },
       async (input) => api.stockFundamentals(input).then(answer(renderStockFundamentals), fail),

@@ -5,6 +5,7 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
+import { openOutput } from "./api/output.js";
 import { advertised } from "./api/input.js";
 import { ToolName } from "./api/routes.js";
 import { toMcpyError } from "./errors.js";
@@ -120,7 +121,7 @@ export function registerMcpyTools(server: McpServer, api: McpyApi, options: Mcpy
         description:
           "Fetch a web page as clean markdown (or raw HTML). Handles blocked pages automatically. For pages that load their content with JavaScript (an app shell, prices missing), pass render: true, and wait_ms if it needs time. For APIs, pass method (POST, PUT, PATCH, DELETE, HEAD) with a body (JSON or form) and headers; a write reaches the site every time unless you pass max_age. Long pages come in parts: pass next_offset as offset and the version to continue, or pass script to run JavaScript on the whole page and get back only what it returns.",
         inputSchema: advertised(FetchInputSchema),
-        outputSchema: FetchResultSchema,
+        outputSchema: openOutput(FetchResultSchema),
         annotations: READ_ONLY,
       },
       async (input) => api.fetch(input).then((r) => ok(r, renderFetch(r)), fail),
@@ -134,7 +135,7 @@ export function registerMcpyTools(server: McpServer, api: McpyApi, options: Mcpy
         description:
           "Fetch a page and return only the lines matching a case-insensitive regex, with context. Far cheaper on context than reading a whole page when you know what you are looking for.",
         inputSchema: advertised(GrepInputSchema),
-        outputSchema: GrepResultSchema,
+        outputSchema: openOutput(GrepResultSchema),
         annotations: READ_ONLY,
       },
       async (input) => api.grep(input).then((r) => ok(r, renderGrep(r, input.pattern)), fail),
@@ -148,7 +149,7 @@ export function registerMcpyTools(server: McpServer, api: McpyApi, options: Mcpy
         description:
           "Search the web, news, images, videos, shopping, jobs or places. Filter by country, language, recency (hour/day/week/month/year) and sites. Read a result with web_fetch.",
         inputSchema: advertised(SearchInputSchema),
-        outputSchema: SearchResultSchema,
+        outputSchema: openOutput(SearchResultSchema),
         annotations: READ_ONLY,
       },
       async (input) => api.search(input).then((r) => ok(r, renderSearch(r)), fail),
@@ -162,7 +163,7 @@ export function registerMcpyTools(server: McpServer, api: McpyApi, options: Mcpy
         description:
           "Search scholarly papers (journals, conferences, arXiv preprints). Returns title, authors, year, venue, citations, abstract and links, including a free PDF when one exists. Filter by author, year range or open access (the query is optional when an author is given); sort by relevance, citations or newest. mode=thorough combines several indexes.",
         inputSchema: advertised(PaperSearchInputSchema),
-        outputSchema: PaperSearchResultSchema,
+        outputSchema: openOutput(PaperSearchResultSchema),
         annotations: READ_ONLY,
       },
       async (input) => api.papers(input).then((r) => ok(r, renderPapers(r)), fail),

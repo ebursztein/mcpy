@@ -1,6 +1,7 @@
 /** The crypto MCP tools (crypto_market, crypto_coin): mounted by registerMcpyTools, rendered here. */
 
 import type { McpServer } from "@modelcontextprotocol/server";
+import { openOutput } from "./api/output.js";
 import { advertised } from "./api/input.js";
 import { ToolName } from "./api/routes.js";
 import { toMcpyError } from "./errors.js";
@@ -80,7 +81,7 @@ export function registerCryptoTools(server: McpServer, api: McpyApi, allowed: Re
         description:
           "The crypto market now: total market cap, 24h volume, BTC dominance, and per coin price, 7-day change, market cap, volume, network hashrate, difficulty and hashprice (USD a day per H/s). Default: the 40 largest coins; or pass symbols. Answers are at most 5 minutes old.",
         inputSchema: advertised(CryptoMarketInputSchema),
-        outputSchema: CryptoMarketResultSchema,
+        outputSchema: openOutput(CryptoMarketResultSchema),
         annotations: READ_ONLY,
       },
       async (input) => api.cryptoMarket(input).then((r) => ({ content: [{ type: "text" as const, text: renderCryptoMarket(r) }], structuredContent: r as unknown as Record<string, unknown> }), fail),
@@ -93,7 +94,7 @@ export function registerCryptoTools(server: McpServer, api: McpyApi, allowed: Re
         description:
           `A few coins day by day: price, market cap, supply, volume, network hashrate, difficulty, blocks, new coins, fees, transactions, what miners received and hashprice. Each day is complete (over, final) or live (today). days counts back from today; or pass from/to (YYYY-MM-DD) for older history. At most ${MAX_COIN_ROWS} day rows a call (coins × days).`,
         inputSchema: advertised(CryptoCoinInputSchema),
-        outputSchema: CryptoCoinResultSchema,
+        outputSchema: openOutput(CryptoCoinResultSchema),
         annotations: READ_ONLY,
       },
       async (input) => api.cryptoCoin(input).then((r) => ({ content: [{ type: "text" as const, text: renderCryptoCoin(r) }], structuredContent: r as unknown as Record<string, unknown> }), fail),

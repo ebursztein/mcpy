@@ -91,7 +91,8 @@ describe("registerMcpyTools registration", () => {
     const { config } = tools.get(name)!;
     expect(jsonOf(config.inputSchema)).toEqual(jsonOf(input));
     expect(jsonOf(config.inputSchema)).toMatchObject({ additionalProperties: false });
-    expect(config.outputSchema).toBe(output);
+    // The same validation; a JSON Schema that lets fields be added (regression/open-output-schemas).
+    expect((config.outputSchema as typeof output)["~standard"].validate).toBe(output["~standard"].validate);
     expect(config.annotations).toEqual({ readOnlyHint: true, openWorldHint: true });
     expect(config.title.length).toBeGreaterThan(0);
     expect(config.description.length).toBeGreaterThan(20);
