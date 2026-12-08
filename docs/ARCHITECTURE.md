@@ -443,8 +443,9 @@ any other, with a `person` on it.
 - **Call fee** (`usage/recorder.ts`): every call a person makes, cache hits and free sources included, first
   takes `PERSON_CALL_FEE_USD` (default $0.00001) from their budgets, for the Worker, storage and log behind
   it. A person whose budget cannot hold it is refused `budget_exceeded` until midnight UTC, cache included.
-  Admins and their own keys pay none; an app given its own user does. The log keeps it as `fee_usd`, apart
-  from `cost_usd`, so paid calls and provider costs read as before; a budget that cannot answer waives it.
+  Admins and their own keys pay none; an app given its own user does. People never see it apart: it is part of
+  a call's `cost_usd`, so their usage adds up to what their budget counts. The log keeps the fee part as
+  `fee_usd`, shown to admins only; a budget that cannot answer waives it.
 - **MCP sign-in** (`http/oauth.ts`): a 401 on `/mcp` names the protected-resource metadata, which names the
   authorization server; clients register themselves, and registering grants nothing until a person
   consents. The one scope is `mcp`: apps get no name or email. All of it answers on `SITE_URL`'s host only.

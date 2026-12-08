@@ -2,7 +2,7 @@
  * The call log: one row per mcpy call (one per store for shopping_search),
  * with what was asked (tool, query, args), where it went (domain, store),
  * how it went (status, cache, attempts, time taken) and what it cost. Costs
- * are mcpy's estimates; with the per-call fee, the numbers the daily cap counts. Headers, request
+ * are mcpy's estimates, the numbers the daily cap counts. Headers, request
  * bodies and fetch scripts are never logged. The backend that served a call
  * is an opaque id; only admins see its name.
  */
@@ -49,8 +49,8 @@ export const CallRowSchema = z.object({
   cache_hit: z.boolean(),
   attempts: count.optional().describe("Upstream requests (0 when served from cache)"),
   duration_ms: count,
-  cost_usd: usd.describe("What its paid sources cost"),
-  fee_usd: usd.optional().describe("The per-call fee a signed-in person pays (on a call's first row); absent: none"),
+  cost_usd: usd.describe("What it took from the daily budget"),
+  fee_usd: usd.optional().describe("Admin only: the part of cost_usd that is the per-call fee"),
   results: count.optional(),
 });
 export type CallRow = z.infer<typeof CallRowSchema>;
@@ -62,7 +62,6 @@ export const GroupSchema = z.object({
   cache_hits: count,
   errors: count,
   cost_usd: usd,
-  fee_usd: usd.describe("Per-call fees, apart from what paid sources cost"),
   avg_ms: count,
 });
 export const TotalsSchema = GroupSchema.extend({ cache_hit_rate: z.number().min(0).max(1), max_ms: count });

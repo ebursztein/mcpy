@@ -35,8 +35,7 @@ export function BudgetMeter({ budget }: { budget: Me["budget"] }) {
 
 export function budgetNote(budget: Me["budget"]): string {
   if (budget.everyone_paused) return `Paid sources are paused for everyone; back in ${inTime(budget.resets_in_seconds)}`;
-  // With a per-call fee, a spent budget stops every call, not only the paid ones.
-  if (budget.paused) return `${budget.call_fee_usd > 0 ? "Calls are" : "Paid sources are"} paused; back in ${inTime(budget.resets_in_seconds)}`;
+  if (budget.paused) return `Paid sources are paused; back in ${inTime(budget.resets_in_seconds)}`;
   return `Resets in ${inTime(budget.resets_in_seconds)}, at 00:00 UTC`;
 }
 
@@ -45,9 +44,7 @@ interface Numbers {
   note?: string;
 }
 
-/** What paid calls cost, and the per-call fees beside it when there were any. */
-const spentNote = (t: Totals) => `on ${count(t.paid_calls)} paid calls${t.fee_usd > 0 ? `, plus ${usd(t.fee_usd)} in call fees` : ""}`;
-const spent = (t: Totals): Numbers => ({ value: usd(t.cost_usd + t.fee_usd), note: spentNote(t) });
+const spent = (t: Totals): Numbers => ({ value: usd(t.cost_usd), note: `on ${count(t.paid_calls)} paid calls` });
 const calls = (t: Totals): Numbers => ({ value: count(t.calls) });
 const hits = (t: Totals): Numbers => ({ value: share(t.cache_hits, t.calls), note: `${count(t.cache_hits)} from the cache` });
 const errors = (t: Totals): Numbers => ({ value: count(t.errors), note: `${share(t.errors, t.calls)} of calls` });
@@ -60,7 +57,7 @@ export function Tiles({ period, totals, today, budget }: { period?: string; tota
       <Tile
         label={`Spent${period ? `, ${period.toLowerCase()}` : " today"}`}
         {...tile(spent)}
-        {...(budget ? { today: { value: `${usd(budget.spent_usd)} of ${usd(budget.cap_usd)}`, ...(period ? {} : { note: spentNote(today) }) } } : {})}
+        {...(budget ? { today: { value: `${usd(budget.spent_usd)} of ${usd(budget.cap_usd)}`, ...(period ? {} : { note: `on ${count(today.paid_calls)} paid calls` }) } } : {})}
       >
         {budget && (
           <>

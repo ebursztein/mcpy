@@ -4,7 +4,7 @@
  * call's paid attempts counted against the cap, failed calls included, read
  * through a spend limit that wraps the client's own; the backend that served
  * it comes from the SDK's onServed hook. A signed-in person's per-call fee is
- * taken before the call and logged apart from that cost. Rows are handed to
+ * taken before the call and is part of that cost. Rows are handed to
  * `write` after the call; recording never changes or delays the answer.
  */
 
@@ -151,8 +151,11 @@ async function chargeFee(limit: SpendLimit | undefined, usd: number | undefined)
   return usd;
 }
 
-/** The fee goes on a call's first row, as a shared cost does. */
-const withFee = (rows: CallRow[], fee: number): CallRow[] => (fee > 0 ? rows.map((r, i) => (i === 0 ? { ...r, fee_usd: fee } : r)) : rows);
+/**
+ * The fee is part of what a call cost, on its first row as a shared cost is: callers see one number,
+ * the one their budget counts. fee_usd keeps the part that is the fee, for admins.
+ */
+const withFee = (rows: CallRow[], fee: number): CallRow[] => (fee > 0 ? rows.map((r, i) => (i === 0 ? { ...r, cost_usd: round(r.cost_usd + fee), fee_usd: fee } : r)) : rows);
 
 type Logged = Exclude<keyof McpyApi, "fetchBatch">;
 

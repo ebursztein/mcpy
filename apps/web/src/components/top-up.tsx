@@ -49,7 +49,7 @@ export function TopUpPanel({ me }: { me: Me }) {
     ask.mutate();
   };
   return (
-    <Panel title="Daily budget" hint={me.budget.call_fee_usd > 0 ? "What your calls may cost in a day: paid sources, plus a tiny fee on every call. Past it, calls stop until 00:00 UTC." : "What your paid calls may cost in a day. Cached and free sources keep working past it."}>
+    <Panel title="Daily budget" hint={me.budget.stops_all_calls ? "What your calls may cost in a day. Past it, calls stop until 00:00 UTC." : "What your paid calls may cost in a day. Cached and free sources keep working past it."}>
       <p className="text-lg font-semibold text-primary">{usd(me.budget.spent_usd)} of {usd(me.budget.cap_usd)} today</p>
       <BudgetMeter budget={me.budget} />
       <p className="mt-1 text-sm text-tertiary">{budgetNote(me.budget)}</p>

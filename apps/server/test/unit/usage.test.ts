@@ -104,15 +104,18 @@ describe("the call log table", () => {
     expect(summarize(sql, "*", Date.parse("2026-11-23T00:00:00Z")).by_client!.map((g) => g.key)).toEqual(["deepmine", "cardy"]);
   });
 
-  it("adds the fee column to a log and totals made before fees, and sums fees apart from cost", () => {
+  it("adds the fee column to a log made before fees, and shows the fee part of a cost to admins only", () => {
     const sql = memorySql();
     migrate(sql);
-    for (const table of ["calls", "usage_hours", "usage_sites"]) sql.exec(`ALTER TABLE ${table} DROP COLUMN fee_usd`);
+    sql.exec("ALTER TABLE calls DROP COLUMN fee_usd");
     migrate(sql);
-    insertRows(sql, [row({ domain: "a.example", cost_usd: 0.0038, fee_usd: 0.00001 }), row({ domain: "a.example", call_id: "c2", fee_usd: 0.00001 })], NOW);
+    insertRows(sql, [row({ domain: "a.example", cost_usd: 0.00381, fee_usd: 0.00001 }), row({ domain: "a.example", call_id: "c2", cost_usd: 0.00001, fee_usd: 0.00001 })], NOW);
     const s = summarize(sql, "cardy", Date.parse("2026-11-23T00:00:00Z"));
-    expect(s.totals).toMatchObject({ calls: 2, paid_calls: 1, cost_usd: 0.0038, fee_usd: 0.00002 });
-    expect(readLog(sql, "cardy", { limit: 5, days: 30, paid_only: false, errors_only: false, cache_hits_only: false } as UsageLogInput, NOW).calls.map((c) => c.fee_usd)).toEqual([0.00001, 0.00001]);
+    expect(s.totals).toMatchObject({ calls: 2, paid_calls: 2, cost_usd: 0.00382 });
+    expect(s.totals).not.toHaveProperty("fee_usd");
+    const log = (admin: boolean) => readLog(sql, "cardy", { limit: 5, days: 30, paid_only: false, errors_only: false, cache_hits_only: false } as UsageLogInput, NOW, admin).calls;
+    expect(log(false).map((c) => c.fee_usd)).toEqual([undefined, undefined]);
+    expect(log(true).map((c) => c.fee_usd)).toEqual([0.00001, 0.00001]);
   });
 
   it("filters the log, newest first, and deletes rows past 30 days", () => {

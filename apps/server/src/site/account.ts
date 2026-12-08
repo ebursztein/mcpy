@@ -25,11 +25,11 @@ async function budgetOf(c: SiteContext, person: Person) {
   const { BUDGET: budget } = c.env;
   const now = new Date();
   const resets = { cap_usd: person.capUsd, resets_in_seconds: secondsUntilReset(now) };
-  if (!budget) return { ...resets, call_fee_usd: 0, spent_usd: 0, paused: true, everyone_paused: true };
-  // What each of their calls takes from the budget, as the pipeline charges it: admins pay none.
-  const fee = { call_fee_usd: person.role === ClientRole.Admin ? 0 : c.get("config").PERSON_CALL_FEE_USD };
+  // Whether a spent budget stops every call, cache hits included, as the pipeline's per-call fee does (admins pay none).
+  const stops = { stops_all_calls: Boolean(budget) && person.role !== ClientRole.Admin && c.get("config").PERSON_CALL_FEE_USD > 0 };
+  if (!budget) return { ...resets, ...stops, spent_usd: 0, paused: true, everyone_paused: true };
   const [spent, everyone] = await Promise.all([spentToday(budget, person.clientName, now), spentToday(budget, SIGNED_IN_BUDGET, now)]);
-  return { ...resets, ...fee, spent_usd: spent, paused: person.capUsd - spent < LEAST_PAID_USD, everyone_paused: underCeiling(person) && c.get("config").SIGNED_IN_DAILY_BUDGET_USD - everyone < LEAST_PAID_USD };
+  return { ...resets, ...stops, spent_usd: spent, paused: person.capUsd - spent < LEAST_PAID_USD, everyone_paused: underCeiling(person) && c.get("config").SIGNED_IN_DAILY_BUDGET_USD - everyone < LEAST_PAID_USD };
 }
 
 export const accountRoutes = new Hono<AppEnv>();
