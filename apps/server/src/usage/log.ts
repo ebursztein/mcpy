@@ -5,6 +5,7 @@
  * recorder after each response; reads from the usage tools.
  */
 
+import { redactSecrets } from "mcpy";
 import { z } from "zod";
 import { analytics, keyUsage } from "./analytics.js";
 import { addToRollups, migrateRollups, moveKeyRollups, moveRollups, trimRollups } from "./rollup.js";
@@ -33,6 +34,8 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS calls_time ON calls (time)",
   // Holds the row id too: a client's newest rows without sorting all of them.
   "CREATE INDEX IF NOT EXISTS calls_client ON calls (client)",
+  // One-time data fixes already applied, by name.
+  "CREATE TABLE IF NOT EXISTS fixes (name TEXT PRIMARY KEY)",
 ];
 
 /** Columns added after the table first shipped: added in place, once. */
@@ -47,6 +50,26 @@ export function migrate(sql: SqlLike): void {
   const have = new Set(sql.exec("PRAGMA table_info(calls)").toArray().map((c) => String(c["name"])));
   for (const [name, type] of ADDED_COLUMNS) if (!have.has(name)) sql.exec(`ALTER TABLE calls ADD COLUMN ${name} ${type}`);
   migrateRollups(sql);
+  once(sql, "redact-url-secrets", redactStoredSecrets);
+}
+
+function once(sql: SqlLike, name: string, fix: (sql: SqlLike) => void): void {
+  if (sql.exec("SELECT 1 FROM fixes WHERE name = ?", name).toArray().length) return;
+  fix(sql);
+  sql.exec("INSERT INTO fixes (name) VALUES (?)", name);
+}
+
+/** Rows logged before queries and errors were redacted: blank the credentials their URLs carry, a page of rows at a time. */
+function redactStoredSecrets(sql: SqlLike): void {
+  for (let after = 0; ; ) {
+    const rows = sql.exec("SELECT id, query, error_detail FROM calls WHERE id > ? ORDER BY id LIMIT 2000", after).toArray();
+    if (!rows.length) return;
+    for (const r of rows) {
+      const [query, detail] = [r["query"], r["error_detail"]].map((v) => (typeof v === "string" ? redactSecrets(v) : v));
+      if (query !== r["query"] || detail !== r["error_detail"]) sql.exec("UPDATE calls SET query = ?, error_detail = ? WHERE id = ?", query, detail, r["id"]);
+    }
+    after = Number(rows.at(-1)!["id"]);
+  }
 }
 
 const nul = (v: unknown) => (v === undefined ? null : v);

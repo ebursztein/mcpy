@@ -7,7 +7,7 @@
  * `write` after the call; recording never changes or delays the answer.
  */
 
-import { CacheStatus, CacheStatusSchema, Operation, runFetchBatch, SearchTypeSchema, toMcpyError, type CallContext, type Mcpy, type McpyApi, type SpendLimit } from "mcpy";
+import { CacheStatus, CacheStatusSchema, Operation, redactSecrets, runFetchBatch, SearchTypeSchema, toMcpyError, type CallContext, type Mcpy, type McpyApi, type SpendLimit } from "mcpy";
 import { CallStatus, CallStatusSchema, type CallStatus as Status, MAX_ARGS_CHARS, MAX_APP_CHARS, MAX_ERROR_DETAIL_CHARS, MAX_QUERY_CHARS, UNLOGGED_ARGS, type CallRow } from "./schema.js";
 
 type Input = Record<string, unknown>;
@@ -15,7 +15,8 @@ type Meta = { cache?: string; attempts?: number; cost_usd?: number };
 type Report = { marketplace: string; status: string; results: number; cost_usd?: number; search_url: string; failure?: string; error?: string };
 
 const round = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;
-const text = (v: unknown, max: number) => (typeof v === "string" && v ? v.slice(0, max) : undefined);
+/** A string worth logging, credentials in its URLs blanked, then capped. */
+const text = (v: unknown, max: number) => (typeof v === "string" && v ? redactSecrets(v).slice(0, max) : undefined);
 
 function hostOf(url: unknown): string | undefined {
   try {
@@ -27,7 +28,11 @@ function hostOf(url: unknown): string | undefined {
 
 /** The inputs worth keeping, minus what is logged in its own column and what is never logged. */
 function argsOf(input: Input): Record<string, unknown> {
-  const args = Object.fromEntries(Object.entries(input).filter(([k]) => k !== "url" && k !== "query" && !UNLOGGED_ARGS.includes(k)));
+  const args = Object.fromEntries(
+    Object.entries(input)
+      .filter(([k]) => k !== "url" && k !== "query" && !UNLOGGED_ARGS.includes(k))
+      .map(([k, v]) => [k, typeof v === "string" ? redactSecrets(v) : v]),
+  );
   return JSON.stringify(args).length <= MAX_ARGS_CHARS ? args : { truncated: true };
 }
 
@@ -73,7 +78,7 @@ export function rowsFor(
   if (outcome.error !== undefined || !outcome.result) {
     // Exactly what the caller was told: toMcpyError never carries an unexpected error's own text.
     const err = toMcpyError(outcome.error);
-    const detail = [err.message, ...(err.details ?? [])].join(" | ").slice(0, MAX_ERROR_DETAIL_CHARS);
+    const detail = redactSecrets([err.message, ...(err.details ?? [])].join(" | ")).slice(0, MAX_ERROR_DETAIL_CHARS);
     return [{ ...base, status: CallStatus.Error as Status, error: err.code, error_detail: detail, cache_hit: false, cost_usd: round(outcome.costUsd) }];
   }
   const meta = (outcome.result["meta"] ?? {}) as Meta;

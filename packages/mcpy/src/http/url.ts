@@ -94,12 +94,78 @@ export function isTextual(contentType: string): boolean {
   return /^text\/|json|xml|javascript|ecmascript|yaml|csv|markdown/i.test(contentType);
 }
 
-/** host + path only: safe to log (queries may carry tokens). */
-export function redactUrl(raw: string): string {
+const REDACTED = "REDACTED";
+/** Query and fragment names whose values are credentials, matched lowercase with separators removed (accessKey, api_key, X-Amz-Signature). */
+const SECRET_PARAM = /(key|token|secret|signature|sig|password|passwd|pwd|auth|authorization|credentials?|session|sessionid)$/;
+/** Hosts that put the credential in the path, and which segment holds it (getblock.io/<token>/, mainnet.infura.io/v3/<id>). */
+const PATH_CREDENTIALS: readonly [host: string, segment: number][] = [
+  ["getblock.io", 0],
+  ["infura.io", 1],
+  ["alchemy.com", 1],
+  ["quiknode.pro", 0],
+];
+
+function secretName(name: string): boolean {
+  let decoded = name;
   try {
-    const url = new URL(raw);
-    return `${url.host}${url.pathname}`;
+    decoded = decodeURIComponent(name.replace(/\+/g, " "));
   } catch {
-    return "invalid-url";
+    // a malformed escape: match the name as written
   }
+  return SECRET_PARAM.test(decoded.toLowerCase().replace(/[^a-z0-9]/g, ""));
+}
+
+/** `a=1&apikey=x` with every secret value replaced, the rest exactly as written. */
+function redactPairs(pairs: string): string {
+  return pairs
+    .split("&")
+    .map((pair) => {
+      const eq = pair.indexOf("=");
+      return eq > 0 && eq < pair.length - 1 && secretName(pair.slice(0, eq)) ? `${pair.slice(0, eq + 1)}${REDACTED}` : pair;
+    })
+    .join("&");
+}
+
+function redactUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return raw;
+  }
+  let changed = false;
+  if (url.username || url.password) {
+    url.username = "";
+    url.password = "";
+    changed = true;
+  }
+  const host = url.hostname.toLowerCase();
+  const rule = PATH_CREDENTIALS.find(([suffix]) => host === suffix || host.endsWith(`.${suffix}`));
+  if (rule) {
+    const segments = url.pathname.split("/");
+    if (segments[rule[1] + 1]) {
+      segments[rule[1] + 1] = REDACTED;
+      url.pathname = segments.join("/");
+      changed = true;
+    }
+  }
+  for (const part of ["search", "hash"] as const) {
+    const value = url[part].slice(1);
+    const redacted = redactPairs(value);
+    if (redacted !== value) {
+      url[part] = redacted;
+      changed = true;
+    }
+  }
+  return changed ? url.href : raw;
+}
+
+/**
+ * `text` with the credentials in every URL it contains blanked: user info,
+ * query and fragment values named like a key, token, secret or signature, and
+ * the path token of hosts known to put one there. Safe to log or store;
+ * a URL with nothing to hide is returned exactly as written.
+ */
+export function redactSecrets(text: string): string {
+  return text.replace(/\bhttps?:\/\/[^\s"'<>`]+/gi, redactUrl);
 }

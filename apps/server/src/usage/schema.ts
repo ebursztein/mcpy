@@ -3,7 +3,7 @@
  * with what was asked (tool, query, args), where it went (domain, store),
  * how it went (status, cache, attempts, time taken) and what it cost. Costs
  * are mcpy's estimates, the numbers the daily cap counts. Headers, request
- * bodies and fetch scripts are never logged. The backend that served a call
+ * bodies and fetch scripts are never logged; credentials in URLs are blanked. The backend that served a call
  * is an opaque id; only admins see its name.
  */
 
@@ -36,7 +36,7 @@ export const CallRowSchema = z.object({
   app: z.string().max(MAX_APP_CHARS).optional().describe("The calling program, as its User-Agent names it (openai-mcp/1.0.0, PostmanRuntime/7.43.0, claude-code/2.1)"),
   call_id: z.string().min(1).max(64).describe("Rows of one call (a shopping_search has one per store) share it"),
   tool: OperationSchema,
-  query: z.string().max(MAX_QUERY_CHARS).optional().describe("The URL (fetch, grep, shopping_item) or the search text"),
+  query: z.string().max(MAX_QUERY_CHARS).optional().describe("The URL (fetch, grep, shopping_item) or the search text; keys and tokens in a URL show as REDACTED"),
   domain: z.string().max(253).optional(),
   store: z.string().max(64).optional().describe("shopping_search: the store key; crypto_coin: the coin and kind of day, e.g. \"BTC complete\""),
   search_type: SearchTypeSchema.optional(),
