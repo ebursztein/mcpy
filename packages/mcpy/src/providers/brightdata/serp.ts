@@ -72,7 +72,25 @@ export function googleUrl(req: SearchRequest, start: number): string {
  * returned an empty body on a Full-JSON zone). The parsed SERP arrives as a
  * JSON string in the envelope's `body`.
  */
-/** Relayed search-engine failures worth one more try (Bright Data bills only successes). */
+/**
+ * The search engine's own failure, relayed inside Bright Data's envelope.
+ * `status` stays what Bright Data answered (200): a Google 429 or 402 says
+ * nothing about the Bright Data account and must never page as a quota alert.
+ */
+class EngineFailure extends ProviderFailure {
+  constructor(
+    readonly engineStatus: number,
+    status: number,
+  ) {
+    super(ErrorCode.UpstreamFailed, `search engine returned HTTP ${engineStatus}`, status);
+  }
+}
+
+/**
+ * Relayed search-engine failures worth one more try (Bright Data bills only
+ * successes, and the retry goes out through another proxy). Bright Data's own
+ * HTTP errors are not retried here: the HTTP client already did.
+ */
 const TRANSIENT_UPSTREAM = new Set([429, 500, 502, 503, 504]);
 const UPSTREAM_TRIES = 2;
 
@@ -81,7 +99,7 @@ async function fetchSerp(options: BrightDataOptions, url: string, call: Provider
     try {
       return await fetchSerpOnce(options, url, call);
     } catch (err) {
-      const retry = err instanceof ProviderFailure && err.status !== undefined && TRANSIENT_UPSTREAM.has(err.status) && attempt < UPSTREAM_TRIES;
+      const retry = err instanceof EngineFailure && TRANSIENT_UPSTREAM.has(err.engineStatus) && attempt < UPSTREAM_TRIES;
       if (!retry || Date.now() >= call.context.deadlineAt) throw err;
     }
   }
@@ -101,7 +119,7 @@ async function fetchSerpOnce(options: BrightDataOptions, url: string, call: Prov
   let serp = SerpSchema.safeParse(safeJson(response.text));
   // Google's own failure, relayed inside a 200 envelope (seen live: 502 with an empty body).
   const upstream = serp.success ? serp.data.status_code : undefined;
-  if (upstream !== undefined && upstream >= 400) throw new ProviderFailure(ErrorCode.UpstreamFailed, `search engine returned HTTP ${upstream}`, upstream);
+  if (upstream !== undefined && upstream >= 400) throw new EngineFailure(upstream, response.status);
   if (serp.success && serp.data.body && isEmptyEnvelope(serp.data)) serp = SerpSchema.safeParse(safeJson(serp.data.body));
   if (!serp.success) throw new ProviderFailure(ErrorCode.BadResponse, "SERP response was not JSON (is brd_json enabled for this zone?)", response.status);
   // No section at all and no `general` block is an error envelope, not "no results".
