@@ -22,7 +22,7 @@ const HOURS: Rollup = { table: "usage_hours", step: HOUR_MS, part: "tool" };
 const SITES: Rollup = { table: "usage_sites", step: DAY_MS, part: "domain" };
 const ROLLUPS = [HOURS, SITES];
 
-const SUMS = ["calls", "paid_calls", "cache_hits", "errors", "cost_usd", "fee_usd", "duration_ms", "rows"] as const;
+const SUMS = ["calls", "paid_calls", "cache_hits", "errors", "cost_usd", "duration_ms", "rows"] as const;
 const MERGE = `ON CONFLICT DO UPDATE SET ${SUMS.map((s) => `${s} = ${s} + excluded.${s}`).join(", ")}, max_ms = MAX(max_ms, excluded.max_ms)`;
 const COLUMNS = `client, key_label, at, part, ${SUMS.join(", ")}, max_ms`;
 
@@ -30,21 +30,16 @@ const COLUMNS = `client, key_label, at, part, ${SUMS.join(", ")}, max_ms`;
 export function migrateRollups(sql: SqlLike): void {
   const have = new Set(sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'").toArray().map((r) => String(r["name"])));
   for (const { table, step, part } of ROLLUPS) {
-    if (have.has(table)) {
-      // Fees came after the totals first shipped: earlier calls had none.
-      const columns = new Set(sql.exec(`PRAGMA table_info(${table})`).toArray().map((c) => String(c["name"])));
-      if (!columns.has("fee_usd")) sql.exec(`ALTER TABLE ${table} ADD COLUMN fee_usd REAL NOT NULL DEFAULT 0`);
-      continue;
-    }
+    if (have.has(table)) continue;
     sql.exec(
       `CREATE TABLE ${table} (client TEXT NOT NULL, key_label TEXT NOT NULL, at INTEGER NOT NULL, part TEXT NOT NULL,
         calls INTEGER NOT NULL, paid_calls INTEGER NOT NULL, cache_hits INTEGER NOT NULL, errors INTEGER NOT NULL, cost_usd REAL NOT NULL,
-        fee_usd REAL NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL, rows INTEGER NOT NULL, max_ms INTEGER NOT NULL, PRIMARY KEY (client, at, key_label, part)) WITHOUT ROWID`,
+        duration_ms INTEGER NOT NULL, rows INTEGER NOT NULL, max_ms INTEGER NOT NULL, PRIMARY KEY (client, at, key_label, part)) WITHOUT ROWID`,
     );
     sql.exec(
       `INSERT INTO ${table} (${COLUMNS})
        SELECT client, COALESCE(key_label, ''), time / ${step} * ${step} AS bucket, ${part}, COUNT(DISTINCT call_id), COUNT(DISTINCT CASE WHEN cost_usd > 0 THEN call_id END),
-         COUNT(DISTINCT CASE WHEN cache_hit = 1 THEN call_id END), SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END), SUM(cost_usd), SUM(fee_usd), SUM(duration_ms), COUNT(*), MAX(duration_ms)
+         COUNT(DISTINCT CASE WHEN cache_hit = 1 THEN call_id END), SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END), SUM(cost_usd), SUM(duration_ms), COUNT(*), MAX(duration_ms)
        FROM calls WHERE ${part} IS NOT NULL GROUP BY client, COALESCE(key_label, ''), bucket, ${part}`,
     );
   }
@@ -63,9 +58,9 @@ export function addToRollups(sql: SqlLike, rows: readonly CallRow[]): void {
       if (value === undefined) continue;
       const at = Math.floor(Date.parse(r.time) / step) * step;
       sql.exec(
-        `INSERT INTO ${table} (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) ${MERGE}`,
+        `INSERT INTO ${table} (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) ${MERGE}`,
         r.client, r.key_label ?? "", at, value, first("call", r), r.cost_usd > 0 ? first("paid", r) : 0, r.cache_hit ? first("hit", r) : 0,
-        r.status === "error" || r.status === "failed" ? 1 : 0, r.cost_usd, r.fee_usd ?? 0, r.duration_ms, r.duration_ms,
+        r.status === "error" || r.status === "failed" ? 1 : 0, r.cost_usd, r.duration_ms, r.duration_ms,
       );
     }
   }
@@ -101,7 +96,7 @@ export interface Scope {
   since: number;
 }
 
-const GROUP = `SUM(calls) AS calls, SUM(paid_calls) AS paid_calls, SUM(cache_hits) AS cache_hits, SUM(errors) AS errors, ROUND(SUM(cost_usd), 6) AS cost_usd, ROUND(SUM(fee_usd), 6) AS fee_usd,
+const GROUP = `SUM(calls) AS calls, SUM(paid_calls) AS paid_calls, SUM(cache_hits) AS cache_hits, SUM(errors) AS errors, ROUND(SUM(cost_usd), 6) AS cost_usd,
   CAST(SUM(duration_ms) / SUM(rows) AS INTEGER) AS avg_ms, MAX(max_ms) AS max_ms, MAX(at) AS last_at`;
 
 function read(sql: SqlLike, table: string, by: string, { client, key, since }: Scope, tail = ""): Record<string, unknown>[] {
@@ -113,7 +108,7 @@ function read(sql: SqlLike, table: string, by: string, { client, key, since }: S
 export type GroupRow = Group & { max_ms: number; last_at: number };
 const toRow = (r: Record<string, unknown>): GroupRow => {
   const n = (k: string) => Number(r[k] ?? 0);
-  return { key: String(r["key"] ?? ""), calls: n("calls"), paid_calls: n("paid_calls"), cache_hits: n("cache_hits"), errors: n("errors"), cost_usd: n("cost_usd"), fee_usd: n("fee_usd"), avg_ms: n("avg_ms"), max_ms: n("max_ms"), last_at: n("last_at") };
+  return { key: String(r["key"] ?? ""), calls: n("calls"), paid_calls: n("paid_calls"), cache_hits: n("cache_hits"), errors: n("errors"), cost_usd: n("cost_usd"), avg_ms: n("avg_ms"), max_ms: n("max_ms"), last_at: n("last_at") };
 };
 
 export const byTool = (sql: SqlLike, scope: Scope): GroupRow[] => read(sql, HOURS.table, "part AS key", scope, "ORDER BY cost_usd DESC, calls DESC").map(toRow);

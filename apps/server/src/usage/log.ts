@@ -110,7 +110,6 @@ const GROUP_COLUMNS = `COUNT(DISTINCT call_id) AS calls,
   COUNT(DISTINCT CASE WHEN cache_hit = 1 THEN call_id END) AS cache_hits,
   SUM(CASE WHEN status IN ('error', 'failed') THEN 1 ELSE 0 END) AS errors,
   ROUND(COALESCE(SUM(cost_usd), 0), 6) AS cost_usd,
-  ROUND(COALESCE(SUM(fee_usd), 0), 6) AS fee_usd,
   CAST(COALESCE(AVG(duration_ms), 0) AS INTEGER) AS avg_ms`;
 
 const toGroup = (r: Record<string, unknown>): Group => ({
@@ -120,7 +119,6 @@ const toGroup = (r: Record<string, unknown>): Group => ({
   cache_hits: Number(r["cache_hits"] ?? 0),
   errors: Number(r["errors"] ?? 0),
   cost_usd: Number(r["cost_usd"] ?? 0),
-  fee_usd: Number(r["fee_usd"] ?? 0),
   avg_ms: Number(r["avg_ms"] ?? 0),
 });
 
@@ -203,7 +201,7 @@ function fromSql(r: Record<string, unknown>, admin: boolean): CallRow {
     ...opt("attempts"),
     duration_ms: r["duration_ms"],
     cost_usd: r["cost_usd"],
-    ...(Number(r["fee_usd"] ?? 0) > 0 ? { fee_usd: r["fee_usd"] } : {}),
+    ...(admin && Number(r["fee_usd"] ?? 0) > 0 ? { fee_usd: r["fee_usd"] } : {}),
     ...opt("results"),
   });
 }
