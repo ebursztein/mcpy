@@ -30,7 +30,9 @@ Run from `apps/server`.
    `https://api.github.com/users/<login>`). It is a provider's account id, never an email.
 5. **What a new person gets.** `USER_TOOLS` (unset: every tool), `PERSON_DAILY_BUDGET_USD` (0.25 a day
    each) and `SIGNED_IN_DAILY_BUDGET_USD` (5 a day shared by everyone on that default; admins and people whose
-   budget you set are outside it).
+   budget you set are outside it). Every call they make, cache hits included, also takes
+   `PERSON_CALL_FEE_USD` ($0.00001; `0` turns it off) from their budget for the infrastructure; past their
+   budget they get nothing until midnight UTC. Admins and their keys pay none.
 6. **Deploy**: `npm run deploy -- --env lytl` from the repo root.
 
 Then check: sign in, see People in the menu (you are admin), make a key and call `/v1/usage` with it,
@@ -53,7 +55,8 @@ tables are missing, sign-in and people's credentials fail; `MCPY_CLIENTS` keys k
   works, the secret can be deleted; until then it only serves keys while the database is down.
 - **Give own user** on one of your keys makes its app a user of its own, with the key's limit as its budget:
   today's spending and past calls move with it, and your usage no longer shows them. The key does not change.
-  No one signs in as it; change or block it on the People page.
+  No one signs in as it; change or block it on the People page. With an admin key, without the website:
+  `POST /v1/admin/keys/<key id>/split` does the same for that admin's own keys.
 - **Block** stops a person's keys, apps and pages at once. Nothing is deleted.
 - The shared ceiling pages once when it runs low and once when it stops someone; one person reaching their own
   cap does not page.

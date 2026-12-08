@@ -7,7 +7,7 @@ import type { Telemetry } from "../telemetry/telemetry.js";
 import type { SpanContext } from "../telemetry/types.js";
 import { readBytesCapped, readTextCapped } from "./body.js";
 import { backoffDelay, isRetryableError, isRetryableStatus, retryAfterMs, sleep, type RetryPolicy } from "./retry.js";
-import { assertPublicHttpUrl } from "./url.js";
+import { assertPublicHttpUrl, redactSecrets } from "./url.js";
 
 export { HttpMethod };
 
@@ -122,7 +122,7 @@ export class HttpClient {
         {
           [Attr.HttpMethod]: req.method ?? HttpMethod.Get,
           [Attr.ServerAddress]: target.host,
-          [Attr.UrlPath]: target.pathname,
+          [Attr.UrlPath]: new URL(redactSecrets(req.url)).pathname, // some APIs put their key in the path
           [Attr.HttpResendCount]: attempt,
         },
         ctx.parent,

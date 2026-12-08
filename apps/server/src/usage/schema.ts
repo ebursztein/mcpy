@@ -2,8 +2,8 @@
  * The call log: one row per mcpy call (one per store for shopping_search),
  * with what was asked (tool, query, args), where it went (domain, store),
  * how it went (status, cache, attempts, time taken) and what it cost. Costs
- * are mcpy's estimates, the numbers the daily cap counts. Headers, request
- * bodies and fetch scripts are never logged. The backend that served a call
+ * are mcpy's estimates; with the per-call fee, the numbers the daily cap counts. Headers, request
+ * bodies and fetch scripts are never logged; credentials in URLs are blanked. The backend that served a call
  * is an opaque id; only admins see its name.
  */
 
@@ -14,6 +14,7 @@ import { z } from "zod";
 export const RETENTION_DAYS = 30;
 export const MAX_LOG_LIMIT = 500;
 export const MAX_QUERY_CHARS = 2_000;
+export const MAX_APP_CHARS = 100;
 export const MAX_ARGS_CHARS = 4_000;
 export const MAX_ERROR_DETAIL_CHARS = 1_000;
 /** Input fields never logged: they can carry credentials or large private payloads. */
@@ -32,9 +33,10 @@ export const CallRowSchema = z.object({
   time: z.string().datetime().describe("When the call started (UTC)"),
   client: z.string().min(1).max(64),
   key_label: z.string().max(64).optional().describe("Which of the client's keys made the call, when the key has a label (elie/claude)"),
+  app: z.string().max(MAX_APP_CHARS).optional().describe("The calling program, as its User-Agent names it (openai-mcp/1.0.0, PostmanRuntime/7.43.0, claude-code/2.1)"),
   call_id: z.string().min(1).max(64).describe("Rows of one call (a shopping_search has one per store) share it"),
   tool: OperationSchema,
-  query: z.string().max(MAX_QUERY_CHARS).optional().describe("The URL (fetch, grep, shopping_item) or the search text"),
+  query: z.string().max(MAX_QUERY_CHARS).optional().describe("The URL (fetch, grep, shopping_item) or the search text; keys and tokens in a URL show as REDACTED"),
   domain: z.string().max(253).optional(),
   store: z.string().max(64).optional().describe("shopping_search: the store key; crypto_coin: the coin and kind of day, e.g. \"BTC complete\""),
   search_type: SearchTypeSchema.optional(),
@@ -49,7 +51,8 @@ export const CallRowSchema = z.object({
   cache_hit: z.boolean(),
   attempts: count.optional().describe("Upstream requests (0 when served from cache)"),
   duration_ms: count,
-  cost_usd: usd,
+  cost_usd: usd.describe("What its paid sources cost"),
+  fee_usd: usd.optional().describe("The per-call fee a signed-in person pays (on a call's first row); absent: none"),
   results: count.optional(),
 });
 export type CallRow = z.infer<typeof CallRowSchema>;
@@ -61,6 +64,7 @@ export const GroupSchema = z.object({
   cache_hits: count,
   errors: count,
   cost_usd: usd,
+  fee_usd: usd.describe("Per-call fees, apart from what paid sources cost"),
   avg_ms: count,
 });
 export const TotalsSchema = GroupSchema.extend({ cache_hit_rate: z.number().min(0).max(1), max_ms: count });

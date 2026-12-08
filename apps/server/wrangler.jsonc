@@ -49,7 +49,7 @@
   // go through `wrangler secret put`. See README for every option.
   "vars": {
     "PAGE_PROVIDERS": "direct,cloudflare_browser,firecrawl,brightdata",
-    "SEARCH_PROVIDERS": "serpent,firecrawl,brightdata",
+    "SEARCH_PROVIDERS": "serpent,brightdata",
     "PAPER_PROVIDERS": "openalex,arxiv,pubmed,semantic_scholar",
     "LISTING_PROVIDERS": "serpent",
     // Estimated USD each client may spend on paid sources per UTC day.
@@ -97,7 +97,7 @@
         "SITE_URL": "https://omnitoolkit.app",
         "EMAIL_FROM": "hello@omnitoolkit.app",
         "PAGE_PROVIDERS": "direct,cloudflare_browser,firecrawl,brightdata",
-        "SEARCH_PROVIDERS": "serpent,firecrawl,brightdata",
+        "SEARCH_PROVIDERS": "serpent,brightdata",
         "PAPER_PROVIDERS": "openalex,arxiv,pubmed,semantic_scholar",
         "LISTING_PROVIDERS": "serpent",
         "DAILY_BUDGET_USD": "1",

@@ -20,9 +20,8 @@ import type { CacheSpace } from "../cache/spaces.js";
 import { ListingsSpace, PageSpace, PapersSpace, SearchSpace } from "./spaces.js";
 import { runChain, type ChainProvider, type ChainResult, type Judgement } from "./chain.js";
 import { EMPTY_SEARCH_TTL_SECONDS, emptyMovesOn, searchCost } from "./judgements.js";
-import type { MergedPage } from "./merge.js";
+import { dedupe, type MergedPage } from "./merge.js";
 import { capableProviders } from "./search-routing.js";
-import { runSearchMode } from "./search-modes.js";
 import { capablePaperProviders, mergePapers, type MergedPaper } from "./papers.js";
 import { fanOut } from "./fanout.js";
 import { capablePageProviders, noCapableProvider, pageCacheId, routeSite } from "./page-request.js";
@@ -163,18 +162,18 @@ export class Engine {
   }
 
   /**
-   * Fast mode: capable providers in order, first answer wins. Thorough mode:
-   * every capable provider in parallel under the same deadline, results
-   * merged by rank fusion. Every search parameter is part of the cache key.
+   * Capable providers in order, first answer wins (an empty answer moves on).
+   * Every search parameter is part of the cache key.
    */
-  async search(req: SearchRequest, mode: SearchMode, scope: CallScope, maxAgeSeconds: number): Promise<Served<MergedPage[]>> {
+  async search(req: SearchRequest, scope: CallScope, maxAgeSeconds: number): Promise<Served<MergedPage[]>> {
     const providers = capableProviders(this.deps.searchProviders, req);
-    const identity = [mode, req.query.toLowerCase(), req.type, req.limit, req.page, req.country, req.language, req.recency, req.device, req.sites, req.excludeSites];
+    const identity = [req.query.toLowerCase(), req.type, req.limit, req.page, req.country, req.language, req.recency, req.device, req.sites, req.excludeSites];
     const id = await hashedId(identity);
     const ttl = (hits: MergedPage[]) => (hits.length ? this.deps.limits.searchTtlSeconds : EMPTY_SEARCH_TTL_SECONDS);
-    return this.cached(SearchSpace, id, ttl, maxAgeSeconds, scope, (deadlineAt) =>
-      runSearchMode(mode, providers, req, (chosen) => this.searchChain(chosen, req, deadlineAt, scope), this.deps.limits.thoroughGraceMs),
-    );
+    return this.cached(SearchSpace, id, ttl, maxAgeSeconds, scope, async (deadlineAt) => {
+      const result = await this.searchChain(providers, req, deadlineAt, scope);
+      return { ...result, value: dedupe(result.value, req.limit) };
+    });
   }
 
   private searchChain(providers: SearchProvider[], req: SearchRequest, deadlineAt: number, scope: CallScope) {

@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 import { enumOf, ErrorCodeSchema } from "../../enums.js";
-import { strictInput } from "../../api/input.js";
+import { retired, strictInput } from "../../api/input.js";
 import { maxAgeField, ResultMetaSchema } from "../../schemas.js";
 import {
   CountrySchema,
@@ -138,15 +138,17 @@ export const VERTICAL_HINTS: Readonly<Record<string, string>> = {
   size: USE_FASHION,
   size_system: USE_FASHION,
   color: USE_FASHION,
-  max_products: "removed, product pages are opened a few per site per call",
 };
+
+/** Tuning knobs the shopping tools no longer take: accepted and ignored (see `retired`). */
+export const RETIRED_SHOPPING_PARAMETERS = ["max_products"] as const;
 
 export function priceOrder<T extends { min_price?: number | undefined; max_price?: number | undefined }>(s: T): boolean {
   return s.min_price === undefined || s.max_price === undefined || s.min_price <= s.max_price;
 }
 export const PRICE_ORDER = { message: "min_price is above max_price", path: ["min_price"] };
 
-export const ShoppingSearchInputSchema = strictInput(searchShape, VERTICAL_HINTS).refine(priceOrder, PRICE_ORDER);
+export const ShoppingSearchInputSchema = retired(strictInput(searchShape, VERTICAL_HINTS).refine(priceOrder, PRICE_ORDER), RETIRED_SHOPPING_PARAMETERS);
 
 /** What the shopping service runs; every search tool's parsed input is one. */
 const ShoppingQuerySchema = z.object({ ...searchShape, ...cardShape, ...fashionShape });

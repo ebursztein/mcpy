@@ -25,6 +25,7 @@ export type { QuotaAlert, QuotaAlertSink } from "./engine/quota.js";
 export { BreakerPolicySchema, type BreakerPolicy } from "./engine/breaker.js";
 export { RetryPolicySchema, type RetryPolicy } from "./http/retry.js";
 export { USER_AGENTS } from "./http/user-agents.js";
+export { redactSecrets } from "./http/url.js";
 export type { Telemetry } from "./telemetry/telemetry.js";
 export { EMPTY_SEARCH_TTL_SECONDS } from "./engine/engine.js";
 export * from "./schemas-papers.js";

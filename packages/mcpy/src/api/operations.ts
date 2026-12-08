@@ -150,7 +150,6 @@ export async function searchOp(
       sites: input.sites?.map((s) => s.toLowerCase()),
       excludeSites: input.exclude_sites?.map((s) => s.toLowerCase()),
     },
-    input.mode,
     scope,
     input.max_age,
   );

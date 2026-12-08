@@ -28,7 +28,7 @@ it or need JavaScript (TCGplayer product pages, Cardmarket) cost money.
 
 **Changed 2026-11-26:** card searches moved from `shopping_search` to `shopping_cards`
 (`POST /v1/shopping/cards`). `shopping_search` now refuses `game`, `card_condition` and `language`
-(`invalid_input`), and `max_products` is gone everywhere: card marketplaces open 3 product pages
+(`invalid_input`), and `max_products` is retired everywhere (accepted and ignored): card marketplaces open 3 product pages
 per store per call, and `next_cursor` opens the next ones. `condition` (general goods) is only on
 `shopping_search`. Any parameter a tool does not take is now refused (`invalid_input`, message
 `unsupported parameter`, a detail naming each one) instead of ignored, so a typo shows up at once;

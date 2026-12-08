@@ -3,19 +3,21 @@
  * log rows from its input and its result (or error). The cost is what the
  * call's paid attempts counted against the cap, failed calls included, read
  * through a spend limit that wraps the client's own; the backend that served
- * it comes from the SDK's onServed hook. Rows are handed to
+ * it comes from the SDK's onServed hook. A signed-in person's per-call fee is
+ * taken before the call and logged apart from that cost. Rows are handed to
  * `write` after the call; recording never changes or delays the answer.
  */
 
-import { CacheStatus, CacheStatusSchema, Operation, runFetchBatch, SearchTypeSchema, toMcpyError, type CallContext, type Mcpy, type McpyApi, type SpendLimit } from "mcpy";
-import { CallStatus, CallStatusSchema, type CallStatus as Status, MAX_ARGS_CHARS, MAX_ERROR_DETAIL_CHARS, MAX_QUERY_CHARS, UNLOGGED_ARGS, type CallRow } from "./schema.js";
+import { CacheStatus, CacheStatusSchema, ErrorCode, McpyError, Operation, redactSecrets, runFetchBatch, SearchTypeSchema, toMcpyError, type CallContext, type Mcpy, type McpyApi, type SpendLimit } from "mcpy";
+import { CallStatus, CallStatusSchema, type CallStatus as Status, MAX_ARGS_CHARS, MAX_APP_CHARS, MAX_ERROR_DETAIL_CHARS, MAX_QUERY_CHARS, UNLOGGED_ARGS, type CallRow } from "./schema.js";
 
 type Input = Record<string, unknown>;
 type Meta = { cache?: string; attempts?: number; cost_usd?: number };
 type Report = { marketplace: string; status: string; results: number; cost_usd?: number; search_url: string; failure?: string; error?: string };
 
 const round = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;
-const text = (v: unknown, max: number) => (typeof v === "string" && v ? v.slice(0, max) : undefined);
+/** A string worth logging, credentials in its URLs blanked, then capped. */
+const text = (v: unknown, max: number) => (typeof v === "string" && v ? redactSecrets(v).slice(0, max) : undefined);
 
 function hostOf(url: unknown): string | undefined {
   try {
@@ -27,12 +29,16 @@ function hostOf(url: unknown): string | undefined {
 
 /** The inputs worth keeping, minus what is logged in its own column and what is never logged. */
 function argsOf(input: Input): Record<string, unknown> {
-  const args = Object.fromEntries(Object.entries(input).filter(([k]) => k !== "url" && k !== "query" && !UNLOGGED_ARGS.includes(k)));
+  const args = Object.fromEntries(
+    Object.entries(input)
+      .filter(([k]) => k !== "url" && k !== "query" && !UNLOGGED_ARGS.includes(k))
+      .map(([k, v]) => [k, typeof v === "string" ? redactSecrets(v) : v]),
+  );
   return JSON.stringify(args).length <= MAX_ARGS_CHARS ? args : { truncated: true };
 }
 
 /** What every row of one call shares. */
-function baseRow(tool: Operation, input: Input, ctx: { client: string; keyLabel?: string; callId: string; started: number; transport?: CallContext["transport"] }) {
+function baseRow(tool: Operation, input: Input, ctx: { client: string; keyLabel?: string; app?: string; callId: string; started: number; transport?: CallContext["transport"] }) {
   // crypto and stock calls name symbols, real estate ones an address: these stand in for the query.
   const symbols = Array.isArray(input["symbols"])
     ? input["symbols"].filter((s): s is string => typeof s === "string").join(",")
@@ -43,6 +49,7 @@ function baseRow(tool: Operation, input: Input, ctx: { client: string; keyLabel?
     time: new Date(ctx.started).toISOString(),
     client: ctx.client,
     ...(ctx.keyLabel ? { key_label: ctx.keyLabel } : {}),
+    ...(ctx.app ? { app: ctx.app } : {}),
     call_id: ctx.callId,
     tool,
     ...(text(input["url"] ?? input["query"], MAX_QUERY_CHARS) ? { query: text(input["url"] ?? input["query"], MAX_QUERY_CHARS) } : {}),
@@ -70,7 +77,7 @@ export function rowsFor(
   if (outcome.error !== undefined || !outcome.result) {
     // Exactly what the caller was told: toMcpyError never carries an unexpected error's own text.
     const err = toMcpyError(outcome.error);
-    const detail = [err.message, ...(err.details ?? [])].join(" | ").slice(0, MAX_ERROR_DETAIL_CHARS);
+    const detail = redactSecrets([err.message, ...(err.details ?? [])].join(" | ")).slice(0, MAX_ERROR_DETAIL_CHARS);
     return [{ ...base, status: CallStatus.Error as Status, error: err.code, error_detail: detail, cache_hit: false, cost_usd: round(outcome.costUsd) }];
   }
   const meta = (outcome.result["meta"] ?? {}) as Meta;
@@ -131,6 +138,26 @@ function counting(limit: SpendLimit | undefined): SpendLimit & { spent: () => nu
   };
 }
 
+/**
+ * Count the per-call fee before the call runs; a budget it no longer fits in refuses the call, so a
+ * person past their budget gets nothing, cache and free sources included. A budget that cannot
+ * answer lets the call run unbilled: the fee pays for infrastructure, it does not guard it.
+ */
+async function chargeFee(limit: SpendLimit | undefined, usd: number | undefined): Promise<number> {
+  if (!usd || !limit || !("take" in limit)) return 0;
+  let taken: boolean;
+  try {
+    taken = await limit.take(usd);
+  } catch {
+    return 0;
+  }
+  if (!taken) throw new McpyError(ErrorCode.BudgetExceeded, "today's budget is used up: calls resume at 00:00 UTC");
+  return usd;
+}
+
+/** The fee goes on a call's first row, as a shared cost does. */
+const withFee = (rows: CallRow[], fee: number): CallRow[] => (fee > 0 ? rows.map((r, i) => (i === 0 ? { ...r, fee_usd: fee } : r)) : rows);
+
 type Logged = Exclude<keyof McpyApi, "fetchBatch" | "realestate"> | "realestate.frProperty";
 
 /** The SDK function a logged name stands for. */
@@ -154,41 +181,61 @@ const METHODS: Record<Logged, Operation> = {
   "realestate.frProperty": Operation.RealEstateFrProperty,
 };
 
+/** The calling program from its User-Agent: printable ASCII, trimmed and capped; nothing when there is none. */
+export function callingApp(userAgent: string | null | undefined): string | undefined {
+  const app = (userAgent ?? "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, MAX_APP_CHARS).trim();
+  return app || undefined;
+}
+
 /**
  * The SDK for one request, with every call logged as `client` (and the key's
  * label, when it has one). A batch is its fetches, each logged as a fetch of
  * its own; their rows are written together.
+ *
+ * Each call is handed to `defer` (the Worker's waitUntil) as it starts: a
+ * caller that hangs up cancels its request, and without it a paid attempt
+ * already counted against the budget would never reach the log.
  */
-export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string; keyLabel?: string | undefined }, write: (rows: CallRow[]) => void): McpyApi {
-  const call = (method: Logged, writeRows: (rows: CallRow[]) => void, extra: CallContext = {}) => async (input: unknown) => {
+export function recordingApi(mcpy: Mcpy, context: CallContext & { client: string; keyLabel?: string | undefined; app?: string | undefined; callFeeUsd?: number }, write: (rows: CallRow[]) => void): McpyApi {
+  const kept = <T>(work: Promise<T>): Promise<T> => {
+    context.defer?.(work.catch(() => undefined));
+    return work;
+  };
+  const call = (method: Logged, writeRows: (rows: CallRow[]) => void, extra: CallContext = {}) => (input: unknown) => kept(run(method, writeRows, extra, input));
+  const run = async (method: Logged, writeRows: (rows: CallRow[]) => void, extra: CallContext, input: unknown) => {
     const started = Date.now();
     const spend = counting(context.spendLimit);
     let served: { provider: string; parts?: Record<string, string> } | undefined;
-    const { keyLabel, ...sdkContext } = context;
+    const { keyLabel, app, callFeeUsd, ...sdkContext } = context;
     const api = mcpy.with({ ...sdkContext, ...extra, spendLimit: spend, onServed: (s) => void (served = s) });
-    const ctx = { client: context.client, ...(keyLabel ? { keyLabel } : {}), callId: crypto.randomUUID(), started, transport: context.transport };
+    const ctx = { client: context.client, ...(keyLabel ? { keyLabel } : {}), ...(app ? { app } : {}), callId: crypto.randomUUID(), started, transport: context.transport };
     const args = input && typeof input === "object" && !Array.isArray(input) ? (input as Input) : {};
+    let fee = 0;
     try {
+      fee = await chargeFee(context.spendLimit, callFeeUsd);
       const result = (await methodOf(api, method)(input)) as Input;
       const meta = result["meta"];
       if (meta && typeof meta === "object") (meta as Record<string, unknown>)["call_id"] = ctx.callId; // the caller can trace an answer back to its log rows
-      writeRows(rowsFor(METHODS[method], args, { result, costUsd: spend.spent(), served }, ctx));
+      writeRows(withFee(rowsFor(METHODS[method], args, { result, costUsd: spend.spent(), served }, ctx), fee));
       return result;
     } catch (error) {
-      writeRows(rowsFor(METHODS[method], args, { error, costUsd: spend.spent() }, ctx));
+      writeRows(withFee(rowsFor(METHODS[method], args, { error, costUsd: spend.spent() }, ctx), fee));
       throw error;
     }
   };
   const { "realestate.frProperty": frProperty, ...flat } = Object.fromEntries(Object.keys(METHODS).map((m) => [m, call(m as Logged, write)])) as Record<Logged, ReturnType<typeof call>>;
   const api = { ...flat, realestate: { frProperty } } as unknown as McpyApi;
-  api.fetchBatch = async (input) => {
-    const rows: CallRow[] = [];
-    const push = (r: CallRow[]) => void rows.push(...r);
-    try {
-      return await runFetchBatch((request, admit) => call("fetch", push, { admit })(request) as ReturnType<McpyApi["fetch"]>, input);
-    } finally {
-      if (rows.length) write(rows);
-    }
-  };
+  api.fetchBatch = (input) =>
+    kept(
+      (async () => {
+        const rows: CallRow[] = [];
+        const push = (r: CallRow[]) => void rows.push(...r);
+        try {
+          return await runFetchBatch((request, admit) => call("fetch", push, { admit })(request) as ReturnType<McpyApi["fetch"]>, input);
+        } finally {
+          if (rows.length) write(rows);
+        }
+      })(),
+    );
   return api;
 }

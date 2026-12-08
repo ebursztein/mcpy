@@ -11,7 +11,7 @@ npm install mcpy
 ## Use it
 
 ```ts
-import { createMcpy, PaperSort, Recency, SearchMode, SearchType } from "mcpy";
+import { createMcpy, PaperSort, Recency, SearchType } from "mcpy";
 import { arxiv, coinGecko, coinMetrics, direct, edgar, firecrawl, firecrawlSearch, miningPoolStats, nasdaq, openAlex, yahoo } from "mcpy/providers";
 
 const mcpy = createMcpy({
@@ -36,9 +36,7 @@ const news = await mcpy.search({
   recency: Recency.Week,          // hour, day, week, month, year
   country: "us",
   sites: ["blog.cloudflare.com"],
-  mode: SearchMode.Thorough,      // combine every capable source
 });
-news.results[0].sources;          // how many sources returned it
 
 const papers = await mcpy.papers({ query: "diffusion models", sort: PaperSort.Citations, year_from: 2020, open_access: true });
 papers.results[0];                // { title, authors, year, venue, citations, abstract, doi, url, pdf_url, ... }

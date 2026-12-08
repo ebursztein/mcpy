@@ -55,14 +55,6 @@ describe("spending limits", () => {
     expect(paid.calls).toBe(0);
   });
 
-  it("thorough mode reports the limit rather than another source's failure", async () => {
-    const broken = fakeSearch("broken", new Error("down"));
-    const paid = fakeSearch("paid", [HIT], 0.002);
-    const { mcpy } = testMcpy({ search: [broken, paid], retry: { retries: 0 } });
-    const err = await failure(mcpy.with({ spendLimit: limit(0) }).search({ query: "a", mode: SearchMode.Thorough }));
-    expect(err.code).toBe(ErrorCode.BudgetExceeded);
-  });
-
   it("never asks the limit for cache hits or free sources", async () => {
     const spend = limit(0);
     const { mcpy } = testMcpy({ pages: [fakePages("free", page({ content: LONG_TEXT }))] });

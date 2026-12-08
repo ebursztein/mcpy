@@ -40,6 +40,7 @@ function totalsOf(tools: readonly GroupRow[]): Analytics["totals"] {
     cache_hits: hits,
     errors: sum((g) => g.errors),
     cost_usd: Math.round(sum((g) => g.cost_usd) * 1e6) / 1e6,
+    fee_usd: Math.round(sum((g) => g.fee_usd) * 1e6) / 1e6,
     avg_ms: calls ? Math.round(sum((g) => g.avg_ms * g.calls) / calls) : 0,
     cache_hit_rate: calls ? Math.round((hits / calls) * 1_000) / 1_000 : 0,
     max_ms: Math.max(0, ...tools.map((g) => g.max_ms)),

@@ -15,6 +15,11 @@ export type SignInProvider = z.infer<typeof SignInProviderSchema>;
 /** What a person without a cap of their own may spend a day, and what all of them may spend together. */
 const PERSON_DAILY_BUDGET_USD = 0.25;
 const SIGNED_IN_DAILY_BUDGET_USD = 5;
+/**
+ * What each of their calls costs before any paid source runs, cache hits and free sources included:
+ * the Worker, storage and log behind every call. A few times Cloudflare's own cost of a call.
+ */
+const PERSON_CALL_FEE_USD = 0.00001;
 
 export const AccountsVars = {
   /** The website's origin, e.g. https://omnitoolkit.app: where people sign in and MCP clients connect. */
@@ -40,6 +45,8 @@ export const AccountsVars = {
   EMAIL_FROM: z.email().optional(),
   PERSON_DAILY_BUDGET_USD: usd.default(PERSON_DAILY_BUDGET_USD),
   SIGNED_IN_DAILY_BUDGET_USD: usd.default(SIGNED_IN_DAILY_BUDGET_USD),
+  /** Counted against a person's budget for every call they make; admins pay none. 0 turns it off. */
+  PERSON_CALL_FEE_USD: usd.default(PERSON_CALL_FEE_USD),
 };
 
 const AccountsEnvSchema = z.object(AccountsVars);

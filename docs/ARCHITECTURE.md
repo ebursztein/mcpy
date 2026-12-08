@@ -41,7 +41,15 @@ Rules, each enforced by tests where possible:
    server hands raw arguments to the SDK and a bad call gets mcpy's error body
    and a usage-log row like any other. REST GET reads query strings by the
    route's schema (apps/server/src/query.ts): lists, numbers, booleans, JSON maps.
-8. **Minimal tools, maximal quality.** A domain gets one tool per thing a caller
+8. **Removing a parameter is backward compatible.** ChatGPT and Claude desktop
+   keep the tool list they saw when the connector was added and send its
+   parameters until someone refreshes the connector; the MCP server cannot make
+   them refetch (it is stateless, so it does not advertise `listChanged`). A
+   removed tuning knob goes through `retired(schema, keys)`: accepted, dropped,
+   no longer advertised. A removed filter is refused with a hint naming where
+   it went. The usage log's `app` column (the caller's User-Agent) shows which
+   program sent a stale call.
+9. **Minimal tools, maximal quality.** A domain gets one tool per thing a caller
    asks about, never one per source or data category. Each tool aggregates
    every source that knows a field, reconciles them into one curated answer
    (which value won and why, disagreements kept when they matter, derived
@@ -336,7 +344,7 @@ tools: `docs/realestate/PROPOSAL.md`.
 | Large pages | Fetch `script`: the caller's JavaScript module runs on the whole page and only its JSON result is returned (still paginated). The server loads each script as its own module with the Worker Loader binding (Workers cannot eval a string), keyed by the script's hash so a warm isolate is reused. Pages longer than one call carry a `tip` pointing at it |
 | Pages read in parts | A page longer than one part is also stored under its own version key (a hash of the copy), written before the first part returns; later parts pass `version` and read exactly that copy. The shared cache entry cannot promise this: it is written after the response, KV may serve an older copy for a while, and another call can replace it. A part whose copy is gone fails with `version_expired` |
 | LLM context | Hard caps on returned characters (50,000 per call), pagination, grep with bounded context and windowed long lines, short search snippets, `truncated` flags |
-| Search coverage | Search providers declare capabilities (types, recency, site filters, depth); requests go only to providers that can honor them. Country, language and device are hints. `thorough` mode asks every capable provider in parallel and merges with reciprocal rank fusion, deduplicating by normalized URL |
+| Search coverage | Search providers declare capabilities (types, recency, site filters, depth); requests go only to providers that can honor them. Country, language and device are hints. Providers are tried in order, cheapest first (Serpent, Bright Data); an empty answer moves on to the next. There is no thorough mode for web search (it paid every source on each search, removed 2026-12-07); `mode` is retired. Results are deduplicated by normalized URL |
 | JavaScript pages | `render: true` sends a fetch only to providers that run a real browser (Cloudflare Browser Rendering through its Workers binding, then Firecrawl); `wait_ms` gives the page time to finish. Without it, a script shell is served as is, however short: mcpy does not guess, the caller asks |
 | Requests beyond a GET | `method` (GET, HEAD, POST, PUT, PATCH, DELETE), `body` (writes only) and `headers` go only to providers that declare they can send them (`PageCapabilities.methods`); any method but GET reaches only a direct request, never a paid fallback. A caller's POST or PATCH is retried only after 408, 425 or 429, never after a 5xx or a lost connection; PUT and DELETE are idempotent and retry as GETs do. A 303 (but after a HEAD), and a 301/302 after a POST, turn the request into a GET without its body; other redirects keep both. Caller headers cannot set `Host`, `Content-Length` or connection headers |
 | Cost estimates | Providers estimate per request where the bill depends on it (Firecrawl search: 2 credits per 10 results), so caps see what a call really costs |
@@ -494,6 +502,11 @@ any other, with a `person` on it.
   it. Configured clients are trusted, so their cap is checked once and may be overshot by calls in flight
   (`SpendCheck`); people are not, so each paid attempt is counted before it runs (`SpendTake`), and a burst
   cannot pass a cap. When the budget cannot answer, a person gets free sources only.
+- **Call fee** (`usage/recorder.ts`): every call a person makes, cache hits and free sources included, first
+  takes `PERSON_CALL_FEE_USD` (default $0.00001) from their budgets, for the Worker, storage and log behind
+  it. A person whose budget cannot hold it is refused `budget_exceeded` until midnight UTC, cache included.
+  Admins and their own keys pay none; an app given its own user does. The log keeps it as `fee_usd`, apart
+  from `cost_usd`, so paid calls and provider costs read as before; a budget that cannot answer waives it.
 - **MCP sign-in** (`http/oauth.ts`): a 401 on `/mcp` names the protected-resource metadata, which names the
   authorization server; clients register themselves, and registering grants nothing until a person
   consents. The one scope is `mcp`: apps get no name or email. All of it answers on `SITE_URL`'s host only.

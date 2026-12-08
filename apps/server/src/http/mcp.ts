@@ -14,7 +14,10 @@ import { Path, workerCtx, type AppEnv } from "./context.js";
 export function mcpHandler(config: ServerEnv, session?: { api: Parameters<typeof registerMcpyTools>[1]; client: Client; usage?: UsageDeps }) {
   return createMcpHandler(
     () => {
-      const server = new McpServer({ name: "mcpy", version: SERVICE_VERSION });
+      // listChanged stays false: the handler is stateless (no session, no stream), so a
+      // "tools changed" notice has nowhere to go. Clients refetch tools/list on connect;
+      // ChatGPT and Claude desktop only when someone refreshes the connector.
+      const server = new McpServer({ name: "mcpy", version: SERVICE_VERSION }, { capabilities: { tools: { listChanged: false } } });
       if (session) {
         registerMcpyTools(server, session.api, { tools: sdkTools(session.client) });
         if (session.usage) registerUsageTools(server, session.client, session.usage);

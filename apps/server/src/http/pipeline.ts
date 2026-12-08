@@ -23,7 +23,7 @@ import { rateLimited } from "../rate-limit.js";
 import { errorResponse } from "../rest.js";
 import { requestTelemetry } from "../telemetry.js";
 import { writeRows, type UsageDeps } from "../usage/api.js";
-import { recordingApi } from "../usage/recorder.js";
+import { callingApp, recordingApi } from "../usage/recorder.js";
 import { Path, workerCtx, type AppEnv } from "./context.js";
 import { mcpHandler } from "./mcp.js";
 import { alertNewcomer } from "./owner-alerts.js";
@@ -167,7 +167,7 @@ export const withSdk: Middleware = async (c, next) => {
   c.set(
     "api",
     usageLog
-      ? recordingApi(mcpy, { ...context, keyLabel: client.label }, (rows) =>
+      ? recordingApi(mcpy, { ...context, keyLabel: client.label, app: callingApp(c.req.header("User-Agent")), ...(person && env.BUDGET && !client.person?.ownsServer ? { callFeeUsd: config.PERSON_CALL_FEE_USD } : {}) }, (rows) =>
           ctx.waitUntil(writeRows(usageLog, rows).catch((err: unknown) => telemetry.log(LogLevel.Error, "usage log write failed", { [Attr.Reason]: err instanceof Error ? err.message : String(err) }, span.context))),
         )
       : mcpy.with(context),
