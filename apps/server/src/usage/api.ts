@@ -119,7 +119,7 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
 
 export function renderUsage(r: UsageResult): string {
   const t = r.totals;
-  const lines = [`${r.client} since ${r.since.slice(0, 10)}: ${t.calls} calls, ${t.paid_calls} paid, cache hit rate ${pct(t.cache_hit_rate)}, ${t.errors} errors, ${usd(t.cost_usd)}, avg ${t.avg_ms} ms (max ${t.max_ms})`];
+  const lines = [`${r.client} since ${r.since.slice(0, 10)}: ${t.calls} calls, ${t.paid_calls} paid, cache hit rate ${pct(t.cache_hit_rate)}, ${t.errors} errors, ${usd(t.cost_usd)}${t.fee_usd > 0 ? ` + ${usd(t.fee_usd)} call fees` : ""}, avg ${t.avg_ms} ms (max ${t.max_ms})`];
   if (r.today) {
     const cap = r.today.cap_usd === undefined ? "no cap" : `cap ${usd(r.today.cap_usd)}, ${usd(r.today.remaining_usd ?? 0)} left`;
     lines.push(`today: spent ${usd(r.today.spent_usd)} (${cap}, resets in ${Math.round(r.today.resets_in_seconds / 60)} min)`);

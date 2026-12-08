@@ -32,7 +32,8 @@ function slowSearches(delayMs = 30) {
   return () => paid;
 }
 
-const paidEnv = (vars: Record<string, unknown> = {}) => siteEnv({ FIRECRAWL_API_KEY: "fc", FIRECRAWL_USD_PER_CREDIT: String(COST / 2), ...vars });
+// The per-call fee is off: these count paid attempts to the cent (accounts-call-fee.test.ts covers it).
+const paidEnv = (vars: Record<string, unknown> = {}) => siteEnv({ FIRECRAWL_API_KEY: "fc", FIRECRAWL_USD_PER_CREDIT: String(COST / 2), PERSON_CALL_FEE_USD: "0", ...vars });
 
 async function keyOf(env: Env, who: FakePerson): Promise<{ client: string; key: string }> {
   stubGithub([ALICE, BOB, OWNER]);

@@ -10,7 +10,8 @@ export interface Me {
   approved: boolean;
   emails: boolean;
   tools: string[];
-  budget: { cap_usd: number; spent_usd: number; resets_in_seconds: number; paused: boolean; everyone_paused: boolean };
+  /** call_fee_usd: what each call takes from the budget before any paid source (0: none). */
+  budget: { cap_usd: number; spent_usd: number; resets_in_seconds: number; paused: boolean; everyone_paused: boolean; call_fee_usd: number };
   mcp_url: string;
 }
 
@@ -21,6 +22,8 @@ export interface Group {
   cache_hits: number;
   errors: number;
   cost_usd: number;
+  /** Per-call fees, apart from what paid sources cost. */
+  fee_usd: number;
   avg_ms: number;
 }
 export interface Cell {

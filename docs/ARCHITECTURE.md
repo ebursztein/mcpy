@@ -448,6 +448,11 @@ any other, with a `person` on it.
   it. Configured clients are trusted, so their cap is checked once and may be overshot by calls in flight
   (`SpendCheck`); people are not, so each paid attempt is counted before it runs (`SpendTake`), and a burst
   cannot pass a cap. When the budget cannot answer, a person gets free sources only.
+- **Call fee** (`usage/recorder.ts`): every call a person makes, cache hits and free sources included, first
+  takes `PERSON_CALL_FEE_USD` (default $0.00001) from their budgets, for the Worker, storage and log behind
+  it. A person whose budget cannot hold it is refused `budget_exceeded` until midnight UTC, cache included.
+  Admins and their own keys pay none; an app given its own user does. The log keeps it as `fee_usd`, apart
+  from `cost_usd`, so paid calls and provider costs read as before; a budget that cannot answer waives it.
 - **MCP sign-in** (`http/oauth.ts`): a 401 on `/mcp` names the protected-resource metadata, which names the
   authorization server; clients register themselves, and registering grants nothing until a person
   consents. The one scope is `mcp`: apps get no name or email. All of it answers on `SITE_URL`'s host only.

@@ -30,7 +30,9 @@ Run from `apps/server`.
    `https://api.github.com/users/<login>`). It is a provider's account id, never an email.
 5. **What a new person gets.** `USER_TOOLS` (unset: every tool), `PERSON_DAILY_BUDGET_USD` (0.25 a day
    each) and `SIGNED_IN_DAILY_BUDGET_USD` (5 a day shared by everyone on that default; admins and people whose
-   budget you set are outside it).
+   budget you set are outside it). Every call they make, cache hits included, also takes
+   `PERSON_CALL_FEE_USD` ($0.00001; `0` turns it off) from their budget for the infrastructure; past their
+   budget they get nothing until midnight UTC. Admins and their keys pay none.
 6. **Deploy**: `npm run deploy -- --env lytl` from the repo root.
 
 Then check: sign in, see People in the menu (you are admin), make a key and call `/v1/usage` with it,
