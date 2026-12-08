@@ -26,6 +26,7 @@ import { writeRows, type UsageDeps } from "../usage/api.js";
 import { callingApp, recordingApi } from "../usage/recorder.js";
 import { Path, workerCtx, type AppEnv } from "./context.js";
 import { mcpHandler } from "./mcp.js";
+import { RequestAttr, userAgentOf } from "./mcp-log.js";
 import { alertNewcomer } from "./owner-alerts.js";
 import { isPerson, personBudget, rateKey } from "./person-limits.js";
 import { signInChallenge } from "./oauth.js";
@@ -116,8 +117,14 @@ async function clientOf(c: Context<AppEnv>): Promise<Client | Response | undefin
 
 export const authenticated: Middleware = async (c, next) => {
   const client = await clientOf(c);
-  if (client instanceof Response) return client;
+  const refused = (reason: string) =>
+    c.get("base").log(LogLevel.Warn, "request refused", { [Attr.Reason]: reason, [Attr.UrlPath]: c.req.path, [RequestAttr.UserAgent]: userAgentOf(c) }, c.get("span").context);
+  if (client instanceof Response) {
+    refused(client.status === 403 ? "waiting_approval" : `http_${client.status}`);
+    return client;
+  }
   if (!client) {
+    refused("unauthorized");
     // Failed attempts are rate-limited per IP so keys cannot be guessed at speed.
     const ip = c.req.header("cf-connecting-ip") ?? "unknown";
     if (c.env.AUTH_LIMITER && !(await c.env.AUTH_LIMITER.limit({ key: `auth:${ip}` })).success) {

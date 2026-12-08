@@ -9,6 +9,7 @@ import type { ServerEnv } from "../env.js";
 import { nameMcpMediaTypes } from "../mcp-accept.js";
 import { SERVICE_VERSION } from "../telemetry.js";
 import { registerUsageTools, type UsageDeps } from "../usage/api.js";
+import { askedOf, logMcpRequest } from "./mcp-log.js";
 import { Path, workerCtx, type AppEnv } from "./context.js";
 
 export function mcpHandler(config: ServerEnv, session?: { api: Parameters<typeof registerMcpyTools>[1]; client: Client; usage?: UsageDeps }) {
@@ -33,7 +34,11 @@ export function mcpHandler(config: ServerEnv, session?: { api: Parameters<typeof
 }
 
 /** The key never travels past this point: a ?key= is stripped before the MCP handler sees the URL. */
-export const mcpRoute: Handler<AppEnv> = (c) => {
+export const mcpRoute: Handler<AppEnv> = async (c) => {
   const session = { api: c.get("api"), client: c.get("client"), usage: c.get("usage") };
-  return mcpHandler(c.get("config"), session)(nameMcpMediaTypes(stripUrlKey(c.req.raw, new URL(c.req.url))), c.env, workerCtx(c));
+  const request = nameMcpMediaTypes(stripUrlKey(c.req.raw, new URL(c.req.url)));
+  const asked = await askedOf(request.clone());
+  const response = await mcpHandler(c.get("config"), session)(request, c.env, workerCtx(c));
+  await logMcpRequest(c, asked, response);
+  return response;
 };
