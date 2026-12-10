@@ -19,13 +19,16 @@ function paperIndex(id: string, papers: FoundPaper[]): PaperProvider & { calls: 
 const filterOf = (url: string) => new URL(url).searchParams.get("filter") ?? "";
 
 describe("search quality regressions", () => {
-  it("a search source that finds nothing no longer ends the search", async () => {
-    const empty = fakeSearch("empty", []);
-    const full = fakeSearch("full", [{ url: "https://example.com/", title: "Hit", snippet: "" }]);
-    const { mcpy } = testMcpy({ search: [empty, full] });
-    const r = await mcpy.search({ query: "workers ai", sites: ["blog.cloudflare.com"] });
-    expect(r.results.map((h) => h.title)).toEqual(["Hit"]);
-    expect(r.meta.attempts).toBe(2);
+  // Reversed 2026-12-10 (see search-empty-is-final.test.ts): an empty answer now ends
+  // the search; only a failing source moves on. Rescues were too rare for their cost.
+  it("a search source that finds nothing ends the search; one that fails does not", async () => {
+    const full = () => fakeSearch("full", [{ url: "https://example.com/", title: "Hit", snippet: "" }]);
+    const empty = await testMcpy({ search: [fakeSearch("empty", []), full()] }).mcpy.search({ query: "workers ai", sites: ["blog.cloudflare.com"] });
+    expect(empty.results).toEqual([]);
+    expect(empty.meta.attempts).toBe(1);
+    const failed = await testMcpy({ search: [fakeSearch("down", new Error("boom")), full()] }).mcpy.search({ query: "workers ai", sites: ["blog.cloudflare.com"] });
+    expect(failed.results.map((h) => h.title)).toEqual(["Hit"]);
+    expect(failed.meta.attempts).toBe(2);
   });
 
   it("a paper index that finds nothing no longer ends the paper search", async () => {

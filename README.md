@@ -215,7 +215,7 @@ Pushover itself.
 | `PERSON_DAILY_BUDGET_USD` / `SIGNED_IN_DAILY_BUDGET_USD` | `0.25` / `5` | Estimated USD a day for a signed-in person, and for all of them on that default together |
 | `PERSON_CALL_FEE_USD` | `0.00001` | Taken from a signed-in person's budget for every call, cache hits included (admins pay none; `0`: off) |
 | `PAGE_PROVIDERS` | `direct,cloudflare_browser,firecrawl,brightdata` | Page fallback order |
-| `SEARCH_PROVIDERS` | `serpent,brightdata` | Search fallback order (cheapest first; `firecrawl` can be added, at ~$0.016 a search) |
+| `SEARCH_PROVIDERS` | `serpent,brightdata` | Search fallback order, used only when a source fails, never when it finds nothing (cheapest first; `firecrawl` can be added, at ~$0.016 a search) |
 | `PAPER_PROVIDERS` | `openalex,arxiv,pubmed,semantic_scholar` | Paper index order |
 | `CRYPTO_PROVIDERS` | `coinmetrics,kaspa,dash,mempool,coingecko,miningpoolstats` | Crypto sources, merged field by field |
 | `STOCK_PROVIDERS` | `yahoo,nasdaq,alphavantage,edgar` | Stock sources: quotes and history go down the list for the symbols earlier ones did not know; fundamentals come from filings |

@@ -19,7 +19,7 @@ import { hashedId, SharedCache, type CacheContext } from "../cache/shared.js";
 import type { CacheSpace } from "../cache/spaces.js";
 import { ListingsSpace, PageSpace, PapersSpace, SearchSpace } from "./spaces.js";
 import { runChain, type ChainProvider, type ChainResult, type Judgement } from "./chain.js";
-import { EMPTY_SEARCH_TTL_SECONDS, emptyMovesOn, searchCost } from "./judgements.js";
+import { answerIsFinal, EMPTY_SEARCH_TTL_SECONDS, emptyMovesOn, searchCost } from "./judgements.js";
 import { dedupe, type MergedPage } from "./merge.js";
 import { capableProviders } from "./search-routing.js";
 import { capablePaperProviders, mergePapers, type MergedPaper } from "./papers.js";
@@ -162,7 +162,8 @@ export class Engine {
   }
 
   /**
-   * Capable providers in order, first answer wins (an empty answer moves on).
+   * Capable providers in order, first answer wins, even an empty one; only a
+   * failing source (out of credit, down, timed out) moves on to the next.
    * Every search parameter is part of the cache key.
    */
   async search(req: SearchRequest, scope: CallScope, maxAgeSeconds: number): Promise<Served<MergedPage[]>> {
@@ -180,7 +181,7 @@ export class Engine {
     return runChain({
       providers,
       attempt: (p, signal, timeoutMs, parent) => p.search(req, this.call(signal, timeoutMs, deadlineAt, scope, parent)),
-      judge: emptyMovesOn,
+      judge: answerIsFinal,
       describe: (hits) => ({ [Attr.ContentChars]: hits.length }),
       cost: searchCost(req),
       ...this.chainCommon(deadlineAt, scope),

@@ -83,7 +83,7 @@ describe("spending limits", () => {
 
   it("asks at most once per operation, however many paid sources it tries", async () => {
     const spend = limit(1);
-    const { mcpy } = testMcpy({ search: [fakeSearch("a", [], 0.002), fakeSearch("b", [HIT], 0.0015)] });
+    const { mcpy } = testMcpy({ search: [fakeSearch("a", new Error("down"), 0.002), fakeSearch("b", [HIT], 0.0015)] });
     await mcpy.with({ spendLimit: spend }).search({ query: "a" });
     expect(spend.asked).toBe(1);
     expect(spend.charges[0]).toBeCloseTo(0.0035, 10);

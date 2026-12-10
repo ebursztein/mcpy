@@ -141,15 +141,14 @@ describe("engine cache: search", () => {
     expect((await mcpy.search({ query: "cats" })).meta.cache).toBe(CacheStatus.Hit);
   });
 
-  // Regression: one source finding nothing used to end the search.
-  it("moves on when a source finds nothing, and serves the next source's results", async () => {
+  // 2026-12-10: an empty answer is final; paying the next source for it rarely found anything.
+  it("serves an empty answer without paying the next source", async () => {
     const empty = fakeSearch("empty", []);
     const full = fakeSearch("full", hits);
     const { mcpy } = testMcpy({ search: [empty, full] });
     const r = await mcpy.search({ query: "cats" });
-    expect(r.results).toHaveLength(hits.length);
-    expect(empty.calls).toBe(1);
-    expect(full.calls).toBe(1);
+    expect(r.results).toEqual([]);
+    expect([empty.calls, full.calls]).toEqual([1, 0]);
   });
 
   it("caches an empty result briefly when every source finds nothing", async () => {
